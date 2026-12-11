@@ -532,7 +532,7 @@ fn settings_navigation_switches_to_an_icon_rail_at_the_design_breakpoints() {
         settings_layout_mode(f32::NAN),
         SettingsLayoutMode::FullSidebar
     );
-    assert_eq!(SettingsPage::TOP.len() + SettingsPage::BOTTOM.len(), 10);
+    assert_eq!(SettingsPage::TOP.len() + SettingsPage::BOTTOM.len(), 9);
 }
 
 #[test]
@@ -619,7 +619,7 @@ fn dock_hide_toggle_setting_rows_match_search_row_ids() {
             .filter(|entry| entry.row_id == row_id)
             .collect();
         assert_eq!(hits.len(), 1, "expected one search entry for {row_id}");
-        assert!(matches!(hits[0].page, SettingsPage::Shortcuts));
+        assert!(matches!(hits[0].page, SettingsPage::Preferences));
         assert_eq!(hits[0].title, loc::t(row_id));
         assert_eq!(hits[0].section, loc::t("SectionHotkeys"));
     }
@@ -1932,6 +1932,13 @@ fn settings_section_deep_link_maps_every_section_to_its_page() {
         super::settings_page_for_section(SettingsSection::Preferences),
         SettingsPage::Preferences
     );
+    // The `shortcuts` slug is a deep-link alias: Shortcuts is now a section
+    // inside Preferences, so the alias must land there.
+    assert_eq!(
+        super::settings_page_for_section(SettingsSection::Shortcuts),
+        SettingsPage::Preferences
+    );
+    assert_eq!(SettingsSection::Shortcuts.slug(), "shortcuts");
     assert_eq!(
         super::settings_page_for_section(SettingsSection::About),
         SettingsPage::About

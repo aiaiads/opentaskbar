@@ -253,34 +253,20 @@ pub(crate) fn catalog(
         ));
     }
     add(SettingsPage::Animations, "AnimVanishSection", &vanish_items);
-    // Dock — layout & dimensions. Conditional rows mirror `pages/dock.rs`:
-    // width/height value steppers exist only for explicit sizes, the top
-    // gap only on side docks without fill height, and the start-widget
-    // index only for an in-widgets start button.
+    // Dock — position & alignment, size & scale, and spacing. Conditional
+    // rows mirror `pages/dock.rs`: width/height value steppers exist only
+    // for explicit sizes, and the top gap only on side docks without fill
+    // height. The start-widget index exists only for an in-widgets start
+    // button and lives with the other start controls under Interactions.
     add(
         SettingsPage::Dock,
-        "SectionDockLayout",
+        "SectionDockPosition",
         &[
             (
                 "DockAlignment",
                 "",
                 "position edge bottom left right top alignment",
             ),
-            ("DockSize", "", "icon size tiny small compact medium large"),
-            (
-                "StartPlacement",
-                "",
-                "start button placement end hidden in widgets trailing",
-            ),
-            ("DockScale", "", "zoom scale percentage"),
-            ("DockIconScale", "", "icon size scale percentage"),
-            ("DockBottomGap", "", "bottom margin distance pixels"),
-            (
-                "DockContentEdgePad",
-                "",
-                "edge padding margin side right left pixels",
-            ),
-            ("DockIconPadding", "", "icon spacing padding pixels"),
             (
                 "ContentAlignment",
                 "",
@@ -293,7 +279,7 @@ pub(crate) fn catalog(
     if super::settings::dock_width_has_value(settings.dock_width_mode) {
         add(
             SettingsPage::Dock,
-            "SectionDockLayout",
+            "SectionDockPosition",
             &[(
                 "DockWidthMode",
                 "DockWidthValue",
@@ -304,7 +290,7 @@ pub(crate) fn catalog(
     if super::settings::dock_height_has_value(settings.dock_height_mode) {
         add(
             SettingsPage::Dock,
-            "SectionDockLayout",
+            "SectionDockPosition",
             &[(
                 "DockHeightMode",
                 "DockHeightValue",
@@ -312,10 +298,32 @@ pub(crate) fn catalog(
             )],
         );
     }
+    add(
+        SettingsPage::Dock,
+        "SectionDockSizeScale",
+        &[
+            ("DockSize", "", "icon size tiny small compact medium large"),
+            ("DockScale", "", "zoom scale percentage"),
+            ("DockIconScale", "", "icon size scale percentage"),
+        ],
+    );
+    add(
+        SettingsPage::Dock,
+        "SectionDockSpacing",
+        &[
+            ("DockBottomGap", "", "bottom margin distance pixels"),
+            (
+                "DockContentEdgePad",
+                "",
+                "edge padding margin side right left pixels",
+            ),
+            ("DockIconPadding", "", "icon spacing padding pixels"),
+        ],
+    );
     if settings.edge != DockEdge::Bottom && settings.dock_height_mode != DockHeightMode::Fill {
         add(
             SettingsPage::Dock,
-            "SectionDockLayout",
+            "SectionDockSpacing",
             &[
                 (
                     "DockTopGapUnit",
@@ -333,7 +341,7 @@ pub(crate) fn catalog(
     if settings.start_placement == StartButtonPlacement::InWidgets {
         add(
             SettingsPage::Dock,
-            "SectionDockLayout",
+            "SectionInteractions",
             &[("StartWidgetIndex", "", "start widget index position order")],
         );
     }
@@ -383,6 +391,11 @@ pub(crate) fn catalog(
                     "",
                     "dynamic island position horizontal left center right reset display monitor konum",
                 ),
+                (
+                    "DynamicIslandFollowMouse",
+                    "",
+                    "dynamic island follow active mouse cursor display monitor fare",
+                ),
             ],
         );
     }
@@ -413,15 +426,6 @@ pub(crate) fn catalog(
             ),
         ],
     );
-    add(
-        SettingsPage::Displays,
-        "DisplayIslandBehaviorHeading",
-        &[(
-            "DynamicIslandFollowMouse",
-            "",
-            "dynamic island follow active mouse cursor display monitor fare",
-        )],
-    );
     // Dock — interactions (row_ids must stay identical to `setting_row` ids in `ui/settings.rs`)
     add(
         SettingsPage::Dock,
@@ -431,6 +435,11 @@ pub(crate) fn catalog(
                 "ShowStartButton",
                 "",
                 "start button windows logo show hide baslat gizle",
+            ),
+            (
+                "StartPlacement",
+                "",
+                "start button placement end hidden in widgets trailing",
             ),
             ("ShowSearchButton", "", "search button show hide ara gizle"),
             (
@@ -522,6 +531,32 @@ pub(crate) fn catalog(
                 "PrivacyIndicatorsEnabled",
                 "",
                 "privacy indicators camera microphone dots indicator green orange",
+            ),
+        ],
+    );
+    add(
+        SettingsPage::DynamicIsland,
+        "Appearance",
+        &[
+            (
+                "DynamicIslandTitle",
+                "DynamicIslandSurface",
+                "dynamic island glass solid black surface material",
+            ),
+            (
+                "SurfaceOpacityLabel",
+                "DynamicIslandOpacity",
+                "dynamic island transparency opacity",
+            ),
+            (
+                "DynamicIslandUseTheme",
+                "",
+                "dynamic island theme colour match dock",
+            ),
+            (
+                "DynamicIslandBackground",
+                "",
+                "dynamic island background colour custom hex",
             ),
         ],
     );
@@ -1224,11 +1259,6 @@ pub(crate) fn catalog(
             ("SurfaceWidget", "", "widget acrylic material surface"),
             ("SurfaceSettings", "", "settings acrylic material surface"),
             (
-                "DynamicIslandTitle",
-                "DynamicIslandSurface",
-                "dynamic island glass solid black surface material",
-            ),
-            (
                 "SurfaceOpacityLabel",
                 "SurfaceOpacityLabel:Dock",
                 "dock transparency opacity",
@@ -1247,21 +1277,6 @@ pub(crate) fn catalog(
                 "SurfaceOpacityLabel",
                 "SurfaceOpacityLabel:Settings",
                 "settings transparency opacity",
-            ),
-            (
-                "SurfaceOpacityLabel",
-                "DynamicIslandOpacity",
-                "dynamic island transparency opacity",
-            ),
-            (
-                "DynamicIslandUseTheme",
-                "",
-                "dynamic island theme colour match dock",
-            ),
-            (
-                "DynamicIslandBackground",
-                "",
-                "dynamic island background colour custom hex",
             ),
             (
                 "BorderStyleLabel",
@@ -1351,7 +1366,7 @@ pub(crate) fn catalog(
     );
     // Preferences
     add(
-        SettingsPage::Shortcuts,
+        SettingsPage::Preferences,
         "SectionHotkeys",
         &[
             ("LauncherHotkey", "", "hotkey shortcut launcher search open"),
@@ -1391,12 +1406,12 @@ pub(crate) fn catalog(
     }
     add(
         SettingsPage::Preferences,
-        "Language",
+        "SectionSystem",
         &[("Language", "", "locale culture language translation")],
     );
     add(
         SettingsPage::Preferences,
-        "ReplaceWindowsTaskbar",
+        "SectionSystem",
         &[(
             "ReplaceWindowsTaskbar",
             "",

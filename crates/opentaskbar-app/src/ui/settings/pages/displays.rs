@@ -1008,6 +1008,57 @@ impl SettingsView {
                 .into_any_element(),
             );
 
+            // Follow-mouse sits with the selected display's island rows: the
+            // per-display toggle and position below are inert while it is on.
+            let follow_mouse_enabled = !di_disabled && !single_monitor;
+            selected_rows.push(
+                disabled_hint(
+                    SharedString::from("hint-displays-1"),
+                    t,
+                    !follow_mouse_enabled,
+                    DisabledReasons::from_iter(
+                        [
+                            di_disabled.then(|| {
+                                loc::t_fmt(
+                                    "DisabledReasonEnableAbove",
+                                    &[&loc::t("DynamicIslandEnable")],
+                                )
+                            }),
+                            single_monitor.then(|| loc::t("DisabledReasonSingleDisplay")),
+                        ]
+                        .into_iter()
+                        .flatten(),
+                    ),
+                    self.setting_row(
+                        Some("DynamicIslandFollowMouse"),
+                        t,
+                        Some("\u{E962}"),
+                        loc::t("DynamicIslandFollowMouse"),
+                        None,
+                        self.bool_switch(
+                            "di-follow-mouse",
+                            t,
+                            BoolSwitchBinding::Custom {
+                                checked: follow_mouse,
+                                on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                                    if !follow_mouse_enabled {
+                                        return;
+                                    }
+                                    let next = !this.settings.dynamic_island_follow_mouse();
+                                    this.settings.set_dynamic_island_follow_mouse(next);
+                                    this.auto_save(cx);
+                                }),
+                            },
+                            cx,
+                        ),
+                        SettingRowLayout::Inline,
+                    ),
+                    self.disabled_hint_state(),
+                    cx,
+                )
+                .into_any_element(),
+            );
+
             // Per-monitor Dynamic Island toggle with optional return-to-automatic Reset.
             let sel_island_active = snapshot.island_active[idx];
             let has_override = self
@@ -1054,7 +1105,7 @@ impl SettingsView {
             ));
             selected_rows.push(
                 disabled_hint(
-                    SharedString::from("hint-displays-1"),
+                    SharedString::from("hint-displays-2"),
                     t,
                     !island_toggle_enabled,
                     DisabledReasons::from_iter(
@@ -1177,7 +1228,7 @@ impl SettingsView {
 
             selected_rows.push(
                 disabled_hint(
-                    SharedString::from("hint-displays-2"),
+                    SharedString::from("hint-displays-3"),
                     t,
                     !pos_enabled,
                     DisabledReasons::from_iter(
@@ -1257,7 +1308,7 @@ impl SettingsView {
                 loc::t("DisplayDockBehaviorHeading"),
                 vec![
                     disabled_hint(
-                        SharedString::from("hint-displays-3"),
+                        SharedString::from("hint-displays-4"),
                         t,
                         single_monitor,
                         loc::t("DisabledReasonSingleDisplay"),
@@ -1290,7 +1341,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-4"),
+                        SharedString::from("hint-displays-5"),
                         t,
                         !multi_dock_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")]),
@@ -1323,7 +1374,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-5"),
+                        SharedString::from("hint-displays-6"),
                         t,
                         !secondary_controls_enabled,
                         DisabledReasons::from_iter(
@@ -1358,7 +1409,7 @@ impl SettingsView {
                     )
                     .into_any_element(),
                     disabled_hint(
-                        SharedString::from("hint-displays-6"),
+                        SharedString::from("hint-displays-7"),
                         t,
                         !secondary_controls_enabled,
                         DisabledReasons::from_iter(
@@ -1425,63 +1476,6 @@ impl SettingsView {
                             cx,
                         ),
                         SettingRowLayout::Inline,
-                    )
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
-        );
-
-        // Section 4: General Dynamic Island Display Behavior (moved from Dynamic Island page).
-        let follow_mouse_enabled = !di_disabled && !single_monitor;
-        cards.push(
-            section_card(
-                t,
-                loc::t("DisplayIslandBehaviorHeading"),
-                vec![
-                    disabled_hint(
-                        SharedString::from("hint-displays-7"),
-                        t,
-                        !follow_mouse_enabled,
-                        DisabledReasons::from_iter(
-                            [
-                                di_disabled.then(|| {
-                                    loc::t_fmt(
-                                        "DisabledReasonEnableAbove",
-                                        &[&loc::t("DynamicIslandEnable")],
-                                    )
-                                }),
-                                single_monitor.then(|| loc::t("DisabledReasonSingleDisplay")),
-                            ]
-                            .into_iter()
-                            .flatten(),
-                        ),
-                        self.setting_row(
-                            Some("DynamicIslandFollowMouse"),
-                            t,
-                            Some("\u{E962}"),
-                            loc::t("DynamicIslandFollowMouse"),
-                            None,
-                            self.bool_switch(
-                                "di-follow-mouse",
-                                t,
-                                BoolSwitchBinding::Custom {
-                                    checked: follow_mouse,
-                                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
-                                        if !follow_mouse_enabled {
-                                            return;
-                                        }
-                                        let next = !this.settings.dynamic_island_follow_mouse();
-                                        this.settings.set_dynamic_island_follow_mouse(next);
-                                        this.auto_save(cx);
-                                    }),
-                                },
-                                cx,
-                            ),
-                            SettingRowLayout::Inline,
-                        ),
-                        self.disabled_hint_state(),
-                        cx,
                     )
                     .into_any_element(),
                 ],

@@ -25,6 +25,161 @@ impl SettingsView {
             settings.set_dynamic_island_auto_close_secs(value.clamp(0, 120) as u32);
         });
         let di_disabled = !self.settings.dynamic_island_enable;
+        // Island-specific appearance rows, moved here from Themes > Surfaces so
+        // everything that changes how the island looks lives on this page.
+        // Per-display placement stays on Displays; the bridge row in the main
+        // card above links there.
+        let appearance_rows: Vec<AnyElement> = vec![
+            disabled_hint(
+                SharedString::from("hint-island-25"),
+                t,
+                di_disabled,
+                loc::t_fmt(
+                    "DisabledReasonEnableAbove",
+                    &[&loc::t("DynamicIslandEnable")],
+                ),
+                self.surface_row(
+                    t,
+                    cx,
+                    "surf-island",
+                    "DynamicIslandSurface",
+                    loc::t("DynamicIslandTitle"),
+                    self.settings.dynamic_island_background,
+                    |settings, value| settings.dynamic_island_background = value,
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+            disabled_hint(
+                SharedString::from("hint-island-26"),
+                t,
+                di_disabled || self.settings.dynamic_island_background != SurfaceBackground::Glass,
+                DisabledReasons::from_iter(
+                    [
+                        di_disabled.then(|| {
+                            loc::t_fmt(
+                                "DisabledReasonEnableAbove",
+                                &[&loc::t("DynamicIslandEnable")],
+                            )
+                        }),
+                        (self.settings.dynamic_island_background != SurfaceBackground::Glass)
+                            .then(|| loc::t("DisabledReasonOpacityGlassOnly")),
+                    ]
+                    .into_iter()
+                    .flatten(),
+                ),
+                self.setting_row(
+                    Some("DynamicIslandOpacity"),
+                    t,
+                    Some("\u{E8A1}"),
+                    format!(
+                        "{} · {}",
+                        loc::t("DynamicIslandTitle"),
+                        loc::t("SurfaceOpacityLabel")
+                    ),
+                    Some(loc::t("DynamicIslandOpacityDescription").into()),
+                    self.setting_slider(
+                        "di-opacity",
+                        t,
+                        ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
+                        19,
+                        {
+                            let pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
+                            loc::t_fmt("OpacityPercent", &[&pct.to_string()])
+                        },
+                        |this, i, _, cx| {
+                            let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
+                            if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
+                                this.settings.dynamic_island_opacity = next;
+                                this.live_save(cx);
+                            }
+                        },
+                        cx,
+                    ),
+                    SettingRowLayout::Inline,
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+            disabled_hint(
+                SharedString::from("hint-island-27"),
+                t,
+                di_disabled,
+                loc::t_fmt(
+                    "DisabledReasonEnableAbove",
+                    &[&loc::t("DynamicIslandEnable")],
+                ),
+                self.setting_row(
+                    Some("DynamicIslandUseTheme"),
+                    t,
+                    Some("\u{E790}"),
+                    format!(
+                        "{} · {}",
+                        loc::t("DynamicIslandTitle"),
+                        loc::t("DynamicIslandUseTheme")
+                    ),
+                    Some(loc::t("SettingDescDynamicIslandUseTheme").into()),
+                    self.bool_switch(
+                        "di-use-theme",
+                        t,
+                        BoolSwitchBinding::Field {
+                            checked: self.settings.dynamic_island_use_theme,
+                            field: |s| &mut s.dynamic_island_use_theme,
+                        },
+                        cx,
+                    ),
+                    SettingRowLayout::Inline,
+                ),
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+            disabled_hint(
+                SharedString::from("hint-island-28"),
+                t,
+                di_disabled,
+                loc::t_fmt(
+                    "DisabledReasonEnableAbove",
+                    &[&loc::t("DynamicIslandEnable")],
+                ),
+                {
+                    let island_color = self
+                        .settings
+                        .dynamic_island_background_hex()
+                        .map(str::to_owned);
+                    let color_btn = color_field(
+                        "di-bg-color",
+                        t,
+                        island_color.as_deref().and_then(parse_hex_color),
+                        island_color.unwrap_or_else(|| loc::t("Automatic")),
+                        None,
+                        false,
+                        cx.listener(|this, _, _, cx| {
+                            this.open_brush_picker(BrushPickerTarget::DynamicIslandBackground, cx);
+                        }),
+                        Some(cx.listener(|this, _, win, cx| {
+                            this.settings.dynamic_island_background_color = None;
+                            this.settings.dynamic_island_use_theme = true;
+                            this.apply_theme_change(Some(win), cx);
+                        })),
+                    );
+                    self.setting_row(
+                        Some("DynamicIslandBackground"),
+                        t,
+                        Some("\u{E790}"),
+                        loc::t("DynamicIslandBackground"),
+                        Some(loc::t("DynamicIslandBackgroundDescription").into()),
+                        color_btn,
+                        SettingRowLayout::Inline,
+                    )
+                },
+                self.disabled_hint_state(),
+                cx,
+            )
+            .into_any_element(),
+        ];
         vec![
             section_card(
                 t,
@@ -518,6 +673,7 @@ impl SettingsView {
                 ],
             )
             .into_any_element(),
+            section_card(t, loc::t("Appearance"), appearance_rows).into_any_element(),
             section_card(
                 t,
                 loc::t("SectionIslandHuds"),

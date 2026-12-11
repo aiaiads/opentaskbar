@@ -10,7 +10,7 @@
 use crate::ui::settings::*;
 
 impl SettingsView {
-    pub(crate) fn render_shortcuts(&self, t: &UiTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(crate) fn shortcuts_card(&self, t: &UiTheme, cx: &mut Context<Self>) -> AnyElement {
         let warn_fg = t.warning_fg;
         let warn_bg = t.warning_soft;
         let warn_bd = (t.warning & 0xFFFF_FF00) | 0x66;
@@ -355,7 +355,7 @@ impl SettingsView {
             );
         }
 
-        vec![section_card(t, loc::t("SectionHotkeys"), hotkey_rows).into_any_element()]
+        section_card(t, loc::t("SectionHotkeys"), hotkey_rows).into_any_element()
     }
 
     pub(crate) fn render_preferences(
@@ -387,43 +387,8 @@ impl SettingsView {
             })
             .collect();
 
-        let mut out = vec![
-            section_card(
-                t,
-                loc::t("Language"),
-                vec![self.setting_row(
-                    Some("Language"),
-                    t,
-                    Some("\u{E774}"),
-                    loc::t("Language"),
-                    Some(loc::t("LanguageDescription").into()),
-                    self.make_dropdown("prefs-language", t, lang_opts, cx),
-                    SettingRowLayout::Inline,
-                )],
-            )
-            .into_any_element(),
-            section_card(
-                t,
-                loc::t("ReplaceWindowsTaskbar"),
-                vec![self.setting_row(
-                    Some("ReplaceWindowsTaskbar"),
-                    t,
-                    Some("\u{E8FB}"),
-                    loc::t("ReplaceWindowsTaskbar"),
-                    Some(loc::t("SettingDescReplaceWindowsTaskbar").into()),
-                    self.bool_switch(
-                        "sw-replace-windows-taskbar",
-                        t,
-                        BoolSwitchBinding::Field {
-                            checked: self.settings.replace_windows_taskbar,
-                            field: |s| &mut s.replace_windows_taskbar,
-                        },
-                        cx,
-                    ),
-                    SettingRowLayout::Inline,
-                )],
-            )
-            .into_any_element(),
+        let out = vec![
+            self.shortcuts_card(t, cx),
             if opentaskbar_platform::app_identity::is_packaged() {
                 section_card(
                     t,
@@ -534,6 +499,32 @@ impl SettingsView {
                 #[cfg_attr(feature = "store", allow(unused_mut))]
                 let mut rows: Vec<AnyElement> = vec![
                     self.setting_row(
+                        Some("Language"),
+                        t,
+                        Some("\u{E774}"),
+                        loc::t("Language"),
+                        Some(loc::t("LanguageDescription").into()),
+                        self.make_dropdown("prefs-language", t, lang_opts, cx),
+                        SettingRowLayout::Inline,
+                    ),
+                    self.setting_row(
+                        Some("ReplaceWindowsTaskbar"),
+                        t,
+                        Some("\u{E8FB}"),
+                        loc::t("ReplaceWindowsTaskbar"),
+                        Some(loc::t("SettingDescReplaceWindowsTaskbar").into()),
+                        self.bool_switch(
+                            "sw-replace-windows-taskbar",
+                            t,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.replace_windows_taskbar,
+                                field: |s| &mut s.replace_windows_taskbar,
+                            },
+                            cx,
+                        ),
+                        SettingRowLayout::Inline,
+                    ),
+                    self.setting_row(
                         Some("Startup"),
                         t,
                         Some("\u{E7E8}"),
@@ -642,10 +633,8 @@ impl SettingsView {
                 rows
             })
             .into_any_element(),
-            section_card(
-                t,
-                loc::t("Backup"),
-                vec![
+            section_card(t, loc::t("Backup"), {
+                let mut backup_rows: Vec<AnyElement> = vec![
                     self.setting_row(
                         Some("SettingsBackup"),
                         t,
@@ -807,13 +796,31 @@ impl SettingsView {
                         SettingRowLayout::Inline,
                     )
                     .into_any_element(),
-                ],
-            )
+                ];
+                backup_rows.extend(self.render_backup_ui(t, cx));
+                // One shared status line for both backup mechanisms and reset,
+                // so a JSON export result never appears under the archive card.
+                backup_rows.push(
+                    div()
+                        .w_full()
+                        .px(px(16.0))
+                        .pb(px(8.0))
+                        .child(status_banner(
+                            t,
+                            StatusBannerKind::Info,
+                            if self.backup_status.is_empty() {
+                                loc::t("BackupNoOperation")
+                            } else {
+                                self.backup_status.clone()
+                            },
+                            None,
+                        ))
+                        .into_any_element(),
+                );
+                backup_rows
+            })
             .into_any_element(),
         ];
-        out.push(
-            section_card(t, loc::t("FullBackup"), self.render_backup_ui(t, cx)).into_any_element(),
-        );
         out
     }
 }

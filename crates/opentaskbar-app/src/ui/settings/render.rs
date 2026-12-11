@@ -461,7 +461,6 @@ impl Render for SettingsView {
                 }
                 SettingsPage::Themes => self.render_themes(&t, is_dark, window, cx),
                 SettingsPage::AiAccounts => self.render_ai_accounts(&t, window, cx),
-                SettingsPage::Shortcuts => self.render_shortcuts(&t, cx),
                 SettingsPage::Preferences => self.render_preferences(&t, cx),
                 SettingsPage::About => self.render_about(&t),
             }

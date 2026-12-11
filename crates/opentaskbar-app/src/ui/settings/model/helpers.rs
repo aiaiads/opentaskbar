@@ -127,7 +127,9 @@ pub const fn settings_page_for_section(
         SettingsSection::Displays => SettingsPage::Displays,
         SettingsSection::Themes => SettingsPage::Themes,
         SettingsSection::AiAccounts => SettingsPage::AiAccounts,
-        SettingsSection::Shortcuts => SettingsPage::Shortcuts,
+        // Shortcuts is a section inside Preferences now; the `shortcuts` slug
+        // stays as a deep-link alias so existing links keep landing somewhere useful.
+        SettingsSection::Shortcuts => SettingsPage::Preferences,
         SettingsSection::Preferences => SettingsPage::Preferences,
         SettingsSection::About => SettingsPage::About,
     }
@@ -193,7 +195,6 @@ pub enum SettingsPage {
     Displays,
     Themes,
     AiAccounts,
-    Shortcuts,
     Preferences,
     About,
 }
@@ -207,12 +208,7 @@ impl SettingsPage {
         Self::Displays,
         Self::Themes,
     ];
-    pub(crate) const BOTTOM: [Self; 4] = [
-        Self::AiAccounts,
-        Self::Shortcuts,
-        Self::Preferences,
-        Self::About,
-    ];
+    pub(crate) const BOTTOM: [Self; 3] = [Self::AiAccounts, Self::Preferences, Self::About];
 
     pub(crate) fn title(self) -> String {
         match self {
@@ -223,7 +219,6 @@ impl SettingsPage {
             Self::Displays => loc::t("SectionDisplays"),
             Self::Themes => loc::t("Themes"),
             Self::AiAccounts => loc::t("AiAccountsHeading"),
-            Self::Shortcuts => loc::t("Shortcuts"),
             Self::Preferences => loc::t("Preferences"),
             Self::About => loc::t("About"),
         }
@@ -238,7 +233,6 @@ impl SettingsPage {
             Self::Displays => crate::design::icons::AppIcon::Monitor,
             Self::Themes => crate::design::icons::AppIcon::NavThemes,
             Self::AiAccounts => crate::design::icons::AppIcon::Shield,
-            Self::Shortcuts => crate::design::icons::AppIcon::Terminal,
             Self::Preferences => crate::design::icons::AppIcon::Settings,
             Self::About => crate::design::icons::AppIcon::NavAbout,
         }
@@ -257,7 +251,6 @@ impl SettingsPage {
             Self::Displays => loc::t("SettingsPageDisplaysDescription"),
             Self::Themes => loc::t("SettingsPageThemesDescription"),
             Self::AiAccounts => loc::t("SettingDescAiUsageAccount"),
-            Self::Shortcuts => loc::t("SettingsPageShortcuts"),
             Self::Preferences => loc::t("SettingsPagePreferencesDescription"),
             Self::About => loc::t("SettingsPageAboutDescription"),
         }

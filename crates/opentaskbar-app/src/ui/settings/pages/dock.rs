@@ -274,7 +274,9 @@ impl SettingsView {
         );
 
         // Auto/Fill sizes are computed by the dock, so their numeric steppers are hidden.
-        let mut layout_rows = vec![
+        let mut size_rows: Vec<AnyElement> = Vec::new();
+        let mut spacing_rows: Vec<AnyElement> = Vec::new();
+        let mut position_rows = vec![
             self.setting_row(
                 Some("DockAlignment"),
                 t,
@@ -304,7 +306,7 @@ impl SettingsView {
             ),
         ];
         if dock_width_has_value(self.settings.dock_width_mode) {
-            layout_rows.push(self.setting_row(
+            position_rows.push(self.setting_row(
                 Some("DockWidthValue"),
                 t,
                 Some(DOCK_WIDTH_GLYPH),
@@ -314,7 +316,7 @@ impl SettingsView {
                 SettingRowLayout::Inline,
             ));
         }
-        layout_rows.push(self.setting_row(
+        position_rows.push(self.setting_row(
             Some("DockHeightMode"),
             t,
             Some(DOCK_HEIGHT_GLYPH),
@@ -324,7 +326,7 @@ impl SettingsView {
             SettingRowLayout::Inline,
         ));
         if dock_height_has_value(self.settings.dock_height_mode) {
-            layout_rows.push(self.setting_row(
+            position_rows.push(self.setting_row(
                 Some("DockHeightValue"),
                 t,
                 Some(DOCK_HEIGHT_GLYPH),
@@ -339,7 +341,7 @@ impl SettingsView {
         if self.settings.edge != opentaskbar_core::settings::DockEdge::Bottom
             && self.settings.dock_height_mode != DockHeightMode::Fill
         {
-            layout_rows.extend([
+            spacing_rows.extend([
                 self.setting_row(
                     Some("DockTopGap"),
                     t,
@@ -360,49 +362,16 @@ impl SettingsView {
                 ),
             ]);
         }
-        layout_rows.extend([
-            self.setting_row(
-                Some("DockSize"),
-                t,
-                Some("\u{E9A6}"),
-                loc::t("DockSize"),
-                None,
-                size_dd,
-                SettingRowLayout::Inline,
-            ),
-            self.setting_row(
-                Some("StartPlacement"),
-                t,
-                Some("\u{E7C5}"),
-                loc::t("StartButtonPlacement"),
-                None,
-                start_placement_dd,
-                SettingRowLayout::Inline,
-            ),
-        ]);
-        // The widget-order slot only exists for an in-widgets start button: hiding the row
-        // everywhere else removes a control that had no visible effect.
-        if self.settings.start_placement == StartButtonPlacement::InWidgets {
-            layout_rows.push(self.setting_row(
-                Some("StartWidgetIndex"),
-                t,
-                Some("\u{E9A6}"),
-                loc::t("StartWidgetIndex"),
-                None,
-                self.number_stepper(
-                    "start-widget-index",
-                    t,
-                    self.settings.start_widget_index,
-                    0,
-                    32,
-                    |s| s.start_widget_index,
-                    |s, v| s.start_widget_index = v,
-                    cx,
-                ),
-                SettingRowLayout::Inline,
-            ));
-        }
-        layout_rows.extend([
+        size_rows.extend([self.setting_row(
+            Some("DockSize"),
+            t,
+            Some("\u{E9A6}"),
+            loc::t("DockSize"),
+            None,
+            size_dd,
+            SettingRowLayout::Inline,
+        )]);
+        size_rows.extend([
             self.setting_row(
                 Some("DockScale"),
                 t,
@@ -450,6 +419,8 @@ impl SettingsView {
                 ),
                 SettingRowLayout::Inline,
             ),
+        ]);
+        spacing_rows.extend([
             self.setting_row(
                 Some("DockBottomGap"),
                 t,
@@ -535,7 +506,9 @@ impl SettingsView {
                 ),
                 SettingRowLayout::Inline,
             ),
-            self.setting_row(
+        ]);
+        size_rows.extend([self
+            .setting_row(
                 None,
                 t,
                 Some("\u{E72C}"),
@@ -553,11 +526,12 @@ impl SettingsView {
                 ),
                 SettingRowLayout::Inline,
             )
-            .into_any_element(),
-        ]);
+            .into_any_element()]);
 
         vec![
-            section_card(t, loc::t("SectionDockLayout"), layout_rows).into_any_element(),
+            section_card(t, loc::t("SectionDockPosition"), position_rows).into_any_element(),
+            section_card(t, loc::t("SectionDockSizeScale"), size_rows).into_any_element(),
+            section_card(t, loc::t("SectionDockSpacing"), spacing_rows).into_any_element(),
             section_card(
                 t,
                 loc::t("SectionBehavior"),
@@ -625,10 +599,8 @@ impl SettingsView {
                 ],
             )
             .into_any_element(),
-            section_card(
-                t,
-                loc::t("SectionInteractions"),
-                vec![
+            section_card(t, loc::t("SectionInteractions"), {
+                let mut interactions_rows: Vec<AnyElement> = vec![
                     self.setting_row(
                         Some("ShowStartButton"),
                         t,
@@ -644,6 +616,15 @@ impl SettingsView {
                             },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
+                    ),
+                    self.setting_row(
+                        Some("StartPlacement"),
+                        t,
+                        Some("\u{E7C5}"),
+                        loc::t("StartButtonPlacement"),
+                        None,
+                        start_placement_dd,
                         SettingRowLayout::Inline,
                     ),
                     self.setting_row(
@@ -773,8 +754,36 @@ impl SettingsView {
                         ),
                         SettingRowLayout::Inline,
                     ),
-                ],
-            )
+                ];
+                // The widget-order slot only exists for an in-widgets start button:
+                // hiding the row everywhere else removes a control with no visible
+                // effect. Kept with the other start-button controls above.
+                if self.settings.start_placement == StartButtonPlacement::InWidgets {
+                    // Index 2 sits directly below StartPlacement (index 1).
+                    interactions_rows.insert(
+                        2,
+                        self.setting_row(
+                            Some("StartWidgetIndex"),
+                            t,
+                            Some("\u{E9A6}"),
+                            loc::t("StartWidgetIndex"),
+                            None,
+                            self.number_stepper(
+                                "start-widget-index",
+                                t,
+                                self.settings.start_widget_index,
+                                0,
+                                32,
+                                |s| s.start_widget_index,
+                                |s, v| s.start_widget_index = v,
+                                cx,
+                            ),
+                            SettingRowLayout::Inline,
+                        ),
+                    );
+                }
+                interactions_rows
+            })
             .into_any_element(),
         ]
     }

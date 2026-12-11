@@ -630,6 +630,7 @@ impl SettingsView {
         // SECTION 4: Consolidated Surfaces & Borders (ZERO duplication!)
         // Preserves ALL search targets: DockBackground, DockOpacity, SurfaceDock/Menu/Widget/Settings,
         // SurfaceOpacityLabel:Dock/Menu/Widget/Settings/Surfaces.
+        // The island surface/opacity/theme/background rows live on the Dynamic Island page.
         // ---------------------------------------------------------------------
         let mut surface_rows: Vec<AnyElement> = vec![
             self.highlight_target(
@@ -672,15 +673,6 @@ impl SettingsView {
                 loc::t("SurfaceSettings"),
                 self.settings.settings_background,
                 |settings, value| settings.settings_background = value,
-            ),
-            self.surface_row(
-                t,
-                cx,
-                "surf-island",
-                "DynamicIslandSurface",
-                loc::t("DynamicIslandTitle"),
-                self.settings.dynamic_island_background,
-                |settings, value| settings.dynamic_island_background = value,
             ),
             self.highlight_target(
                 "DockOpacity",
@@ -782,97 +774,6 @@ impl SettingsView {
                 cx,
             )
             .into_any_element(),
-            disabled_hint(
-                SharedString::from("hint-opacity-4"),
-                t,
-                self.settings.dynamic_island_background != SurfaceBackground::Glass,
-                loc::t("DisabledReasonOpacityGlassOnly"),
-                self.setting_row(
-                    Some("DynamicIslandOpacity"),
-                    t,
-                    Some("\u{E8A1}"),
-                    format!(
-                        "{} · {}",
-                        loc::t("DynamicIslandTitle"),
-                        loc::t("SurfaceOpacityLabel")
-                    ),
-                    Some(loc::t("DynamicIslandOpacityDescription").into()),
-                    self.setting_slider(
-                        "di-opacity",
-                        t,
-                        ((self.settings.dynamic_island_opacity as f32) - 0.1) / 0.9,
-                        19,
-                        {
-                            let pct = (self.settings.dynamic_island_opacity * 100.0).round() as i32;
-                            loc::t_fmt("OpacityPercent", &[&pct.to_string()])
-                        },
-                        |this, i, _, cx| {
-                            let next = (0.10 + (i as f64) * 0.05).clamp(0.10, 1.0);
-                            if (this.settings.dynamic_island_opacity - next).abs() > 0.001 {
-                                this.settings.dynamic_island_opacity = next;
-                                this.live_save(cx);
-                            }
-                        },
-                        cx,
-                    ),
-                    SettingRowLayout::Inline,
-                ),
-                self.disabled_hint_state(),
-                cx,
-            )
-            .into_any_element(),
-            self.setting_row(
-                Some("DynamicIslandUseTheme"),
-                t,
-                Some("\u{E790}"),
-                format!(
-                    "{} · {}",
-                    loc::t("DynamicIslandTitle"),
-                    loc::t("DynamicIslandUseTheme")
-                ),
-                Some(loc::t("SettingDescDynamicIslandUseTheme").into()),
-                self.bool_switch(
-                    "di-use-theme",
-                    t,
-                    BoolSwitchBinding::Field {
-                        checked: self.settings.dynamic_island_use_theme,
-                        field: |s| &mut s.dynamic_island_use_theme,
-                    },
-                    cx,
-                ),
-                SettingRowLayout::Inline,
-            ),
-            {
-                let island_color = self
-                    .settings
-                    .dynamic_island_background_hex()
-                    .map(str::to_owned);
-                let color_btn = color_field(
-                    "di-bg-color",
-                    t,
-                    island_color.as_deref().and_then(parse_hex_color),
-                    island_color.unwrap_or_else(|| loc::t("Automatic")),
-                    None,
-                    false,
-                    cx.listener(|this, _, _, cx| {
-                        this.open_brush_picker(BrushPickerTarget::DynamicIslandBackground, cx);
-                    }),
-                    Some(cx.listener(|this, _, win, cx| {
-                        this.settings.dynamic_island_background_color = None;
-                        this.settings.dynamic_island_use_theme = true;
-                        this.apply_theme_change(Some(win), cx);
-                    })),
-                );
-                self.setting_row(
-                    Some("DynamicIslandBackground"),
-                    t,
-                    Some("\u{E790}"),
-                    loc::t("DynamicIslandBackground"),
-                    Some(loc::t("DynamicIslandBackgroundDescription").into()),
-                    color_btn,
-                    SettingRowLayout::Inline,
-                )
-            },
         ];
 
         let border_surfaces = [

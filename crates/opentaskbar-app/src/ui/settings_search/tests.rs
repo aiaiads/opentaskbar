@@ -96,6 +96,77 @@ fn explicit_row_id_overrides_locale_key() {
 }
 
 #[test]
+fn moved_rows_route_to_their_new_page_and_section() {
+    let catalog = full_catalog();
+    // (row_id, expected page, expected section locale key)
+    let expected: &[(&str, SettingsPage, &str)] = &[
+        (
+            "LauncherHotkey",
+            SettingsPage::Preferences,
+            "SectionHotkeys",
+        ),
+        (
+            "DynamicIslandSurface",
+            SettingsPage::DynamicIsland,
+            "Appearance",
+        ),
+        (
+            "DynamicIslandOpacity",
+            SettingsPage::DynamicIsland,
+            "Appearance",
+        ),
+        (
+            "DynamicIslandUseTheme",
+            SettingsPage::DynamicIsland,
+            "Appearance",
+        ),
+        (
+            "DynamicIslandBackground",
+            SettingsPage::DynamicIsland,
+            "Appearance",
+        ),
+        ("DockAlignment", SettingsPage::Dock, "SectionDockPosition"),
+        ("DockSize", SettingsPage::Dock, "SectionDockSizeScale"),
+        ("DockBottomGap", SettingsPage::Dock, "SectionDockSpacing"),
+        ("StartPlacement", SettingsPage::Dock, "SectionInteractions"),
+        (
+            "StartWidgetIndex",
+            SettingsPage::Dock,
+            "SectionInteractions",
+        ),
+        ("ShowStartButton", SettingsPage::Dock, "SectionInteractions"),
+        ("Language", SettingsPage::Preferences, "SectionSystem"),
+        (
+            "ReplaceWindowsTaskbar",
+            SettingsPage::Preferences,
+            "SectionSystem",
+        ),
+        (
+            "DynamicIslandFollowMouse",
+            SettingsPage::Displays,
+            "DisplaySelectedHeading",
+        ),
+        (
+            "CurrentDesktopOnly",
+            SettingsPage::Displays,
+            "DisplayDockBehaviorHeading",
+        ),
+    ];
+    for &(row_id, page, section_key) in expected {
+        let entry = catalog
+            .iter()
+            .find(|entry| entry.row_id == row_id)
+            .unwrap_or_else(|| panic!("missing search entry {row_id}"));
+        assert_eq!(entry.page, page, "{row_id} must route to {page:?}");
+        assert_eq!(
+            entry.section,
+            loc::t(section_key),
+            "{row_id} section must be the real card title {section_key}"
+        );
+    }
+}
+
+#[test]
 fn new_start_placement_and_brush_picker_rows_are_searchable() {
     let catalog = full_catalog();
     for row_id in ["StartPlacement", "StartWidgetIndex", "ThemeBrushPicker"] {

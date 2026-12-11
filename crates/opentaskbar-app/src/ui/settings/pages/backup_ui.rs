@@ -4,11 +4,6 @@ use crate::ui::settings::*;
 
 impl SettingsView {
     pub(crate) fn render_backup_ui(&self, t: &UiTheme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let status = if self.backup_status.is_empty() {
-            loc::t("BackupNoOperation")
-        } else {
-            self.backup_status.clone()
-        };
         // Every button here opens a blocking Win32 file picker. It must never run inside the
         // click listener, where `AppCell` is borrowed and the picker's own message pump would
         // dispatch pending tasks straight into a `RefCell already borrowed` panic.
@@ -172,12 +167,6 @@ impl SettingsView {
                 SettingRowLayout::Stack,
             )
             .into_any_element(),
-            div()
-                .w_full()
-                .px(px(16.0))
-                .pb(px(8.0))
-                .child(status_banner(t, StatusBannerKind::Info, status, None))
-                .into_any_element(),
         ];
         if let Some(preview) = &self.backup_preview
             && preview.valid
