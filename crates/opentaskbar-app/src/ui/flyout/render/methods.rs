@@ -265,6 +265,7 @@ pub fn show_flyout_impl<'a>(
         content_h_px,
         scroll_y: 0,
         targets,
+        tray_click: TrayClickState::default(),
         hovered_id: None,
         hover_t: HashMap::new(),
         hover_anim: false,

@@ -250,6 +250,24 @@ struct TrayFlyoutRow {
     key: Option<String>,
 }
 
+impl TrayFlyoutRow {
+    fn gesture_identity(&self) -> String {
+        let key = self
+            .key
+            .as_deref()
+            .map(tray_host::canonical_pin_key)
+            .filter(|key| !key.is_empty())
+            .unwrap_or_else(|| tray_host::canonical_pin_key(&self.path));
+        if let Some(app) = &self.app {
+            // A pin key alone can identify several icons from the same exe.
+            // Keep the process and notification registration in the gesture key.
+            format!("app:{}:{}:{:?}:{key}", app.pid, app.tray_hwnd, app.tray_uid)
+        } else {
+            format!("pin:{key}")
+        }
+    }
+}
+
 #[derive(Clone)]
 struct TrayFlyoutSnapshot {
     apps: Vec<BackgroundApp>,
@@ -1668,10 +1686,16 @@ fn request_window_foreground(
     set_foreground()
 }
 
-fn activate_or_relaunch(owner: usize, app: &BackgroundApp, generation: usize) {
+fn activate_or_relaunch(
+    owner: usize,
+    app: &BackgroundApp,
+    generation: usize,
+    double_click: Option<bool>,
+    source_flyout: Option<flyout::LiveUpdateHandle>,
+) {
     let app = app.clone();
     dispatch_tray_activation(generation, move |generation, point| {
-        activate_background_app(owner, app, generation, point);
+        activate_background_app(owner, app, generation, point, double_click, source_flyout);
     });
 }
 
@@ -1688,7 +1712,14 @@ fn uses_tray_double_click(icon: &LiveTrayIcon) -> bool {
     class.starts_with("Qt") && class.ends_with("WxTrayIconMessageWindowClass")
 }
 
-fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usize, point: POINT) {
+fn activate_background_app(
+    owner: usize,
+    mut app: BackgroundApp,
+    generation: usize,
+    point: POINT,
+    double_click: Option<bool>,
+    source_flyout: Option<flyout::LiveUpdateHandle>,
+) {
     if !activation_is_current(generation) {
         return;
     }
@@ -1757,43 +1788,94 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
             }
         }
     }
-    // The process is verified running with the matching image path: never
-    // fall through to a second launch for a tray-only app whose native
-    // activation we could not complete (#425/#428). The tray-icon fallbacks
-    // below still run, and the final path reports an error instead of
-    // relaunching.
+    // The process is verified running with the matching image path. Normally,
+    // activation must reuse that instance (#425/#428).
     if !activation_is_current(generation) {
         return;
     }
 
-    // Prefer the app's real notification icon over showing a hidden framework
-    // window: Qt applications must update their own internal visibility state.
+    let target = ExplorerTrayTarget {
+        tooltip: app.tooltip.as_deref(),
+        name: &app.name,
+        exe_path: &app.exe_path,
+        pid: app.pid,
+    };
     let icons = live_tray::snapshot();
-    if let Some(icon) = matching_live_tray_icon(&app, &icons).or_else(|| {
-        let mut by_path = app.clone();
-        by_path.pid = 0;
-        matching_live_tray_icon(&by_path, &icons)
-    }) && !icon.hidden
-        && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
-        && pids.contains(&icon.pid)
+    let icon = matching_live_tray_icon(&app, &icons)
+        .or_else(|| {
+            let mut by_path = app.clone();
+            by_path.pid = 0;
+            matching_live_tray_icon(&by_path, &icons)
+        })
+        .filter(|icon| {
+            !icon.hidden
+                && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
+                && pids.contains(&icon.pid)
+        });
+    // Explicit row gestures mirror the native tray, including for WeChat.
+    // An Open command without a mouse gesture uses the receiver's default.
+    let use_double_click = double_click.unwrap_or_else(|| icon.is_some_and(uses_tray_double_click));
+    let multiple_icons = icons
+        .iter()
+        .filter(|icon| !icon.hidden && icon.exe_path.eq_ignore_ascii_case(&app.exe_path))
+        .take(2)
+        .count()
+        > 1;
+    // A known registration can receive the gesture immediately, without a
+    // potentially slow cross-process UIA search. Version zero is also the
+    // observer's default when it missed NIM_SETVERSION, so prefer Explorer for
+    // an unambiguous single activation when the version is unknown.
+    let registered_first =
+        use_double_click || multiple_icons || icon.is_some_and(|icon| icon.version != 0);
+    let post_registered = || {
+        icon.is_some_and(|icon| {
+            activation_is_current(generation)
+                && live_tray::post_tray_primary_activation(icon, point, use_double_click)
+                    == TrayContextMenuResult::Posted
+        })
+    };
+    if registered_first && post_registered() {
+        return;
+    }
+    if !use_double_click
+        && !multiple_icons
         && activation_is_current(generation)
-        && live_tray::post_tray_primary_activation(icon, point, uses_tray_double_click(icon))
-            == TrayContextMenuResult::Posted
+        && explorer_tray::forward_explorer_tray_primary_activation(&target, move || {
+            activation_is_current(generation)
+        })
+        .is_forwarded()
     {
         return;
     }
-    if activation_is_current(generation)
-        && explorer_tray::forward_explorer_tray_primary_activation(
-            &ExplorerTrayTarget {
-                tooltip: app.tooltip.as_deref(),
-                name: &app.name,
-                exe_path: &app.exe_path,
-                pid: app.pid,
-            },
-            move || activation_is_current(generation),
-        )
-        .is_forwarded()
-    {
+    if !registered_first && post_registered() {
+        return;
+    }
+    if use_double_click {
+        if !multiple_icons && activation_is_current(generation) {
+            let forward = || {
+                let session = source_flyout.clone();
+                explorer_tray::forward_explorer_tray_double_click(&target, point, move || {
+                    activation_is_current(generation)
+                        && session.as_ref().is_none_or(|handle| !handle.is_closed())
+                })
+                .is_forwarded()
+            };
+            let forwarded = if let Some(session) = &source_flyout {
+                session.with_native_tray_layer(forward)
+            } else {
+                forward()
+            };
+            if forwarded {
+                return;
+            }
+        }
+        if activation_is_current(generation)
+            && source_flyout
+                .as_ref()
+                .is_none_or(|handle| !handle.is_closed())
+        {
+            show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
+        }
         return;
     }
     for &pid in &pids {
@@ -1848,9 +1930,11 @@ fn open_pinned_app_worker(owner: usize, pin_key: &str, generation: usize, point:
             },
             generation,
             point,
+            None,
+            None,
         );
     } else if let Some(app) = match_pinned_app(&enumerate_background_apps(), pin_key).cloned() {
-        activate_background_app(owner, app, generation, point);
+        activate_background_app(owner, app, generation, point, None, None);
     } else {
         // Also covers AppsFolder / packaged targets, which are not files.
         activate_background_app(
@@ -1862,6 +1946,8 @@ fn open_pinned_app_worker(owner: usize, pin_key: &str, generation: usize, point:
             },
             generation,
             point,
+            None,
+            None,
         );
     }
 }
@@ -2743,6 +2829,7 @@ fn build_tray_flyout_spec(
             });
             blocks.push(FlyoutBlock::AppRow {
                 id: open_id,
+                identity: Some(row.gesture_identity()),
                 title: row
                     .app
                     .as_ref()
@@ -3014,7 +3101,7 @@ pub(super) fn open_background_apps_flyout(
         match chosen {
             Some(1) => {
                 if let Some(app) = live_app.as_ref() {
-                    activate_or_relaunch(owner_hwnd, app, next_activation_generation());
+                    activate_or_relaunch(owner_hwnd, app, next_activation_generation(), None, None);
                 } else {
                     open_pinned_app(owner_hwnd, exe_path);
                 }
@@ -3057,9 +3144,9 @@ pub(super) fn open_background_apps_flyout(
     let live_pinned_paths = pinned_paths.clone();
     let live_pin_changes = pin_changes.clone();
     let mut primary_action: Option<u32> = None;
-    let mut primary_generation = None;
     let mut handle_live_update = |ev| match ev {
-        flyout::LiveEvent::Click(id) => {
+        flyout::LiveEvent::Click(id) | flyout::LiveEvent::DoubleClick(id) => {
+            let double_click = matches!(ev, flyout::LiveEvent::DoubleClick(_));
             if let Some((index, APP_ROW_PIN_OFFSET)) = decode_app_row_id(id) {
                 // Toggle pin in-place without closing the flyout so the user can
                 // pin/unpin multiple tray apps in one go, and keep the row in the
@@ -3097,34 +3184,51 @@ pub(super) fn open_background_apps_flyout(
                     return flyout::LiveOutcome::Update(spec);
                 }
             }
-            primary_action = Some(id);
             if let Some((index, APP_ROW_OPEN_OFFSET)) = decode_app_row_id(id) {
-                // Invalidate any earlier worker before looking up the row or
-                // closing the flyout, even if there is no cached visible HWND.
-                let generation = next_activation_generation();
-                primary_generation = Some(generation);
-                let app = live_rows_for_update
+                let row = live_rows_for_update
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .get(index)
-                    .and_then(|row| row.app.clone());
+                    .cloned();
+                let Some(row) = row else {
+                    return flyout::LiveOutcome::KeepOpen;
+                };
+                // A non-running pin receives one launch request on the first
+                // release, even if the user immediately clicks it again.
+                if row.app.is_none() && double_click {
+                    return flyout::LiveOutcome::KeepOpen;
+                }
+                // Invalidate any earlier activation of this or another tray
+                // row before attempting the new request.
+                let generation = next_activation_generation();
                 // A visible cached window can be activated while the flyout
-                // still owns the user's foreground permission. A stale snapshot
-                // or hidden tray app is resolved by the worker after teardown.
-                if let Some(app) = app
+                // still owns the user's foreground permission.
+                if let Some(app) = row.app.as_ref()
                     && app.hwnd != 0
                     && unsafe { IsWindowVisible(app.hwnd as HWND) } != 0
                     && restore_app_window(app.hwnd, app.pid, &app.exe_path, generation)
                 {
-                    primary_action = None;
-                } else {
-                    // SAFETY: the flyout currently owns the user's foreground
-                    // activation context. Keep permission for the deferred
-                    // worker result until the next unrelated user input.
-                    unsafe { AllowSetForegroundWindow(std::process::id()) };
+                    return flyout::LiveOutcome::KeepOpen;
                 }
-                flyout::LiveOutcome::CloseImmediately
+                // SAFETY: keep the foreground permission provided by the
+                // user's click for the activation worker.
+                unsafe { AllowSetForegroundWindow(std::process::id()) };
+                // Forward either gesture immediately and keep the notification
+                // overflow available until the user actually dismisses it.
+                if let Some(app) = row.app.as_ref() {
+                    activate_or_relaunch(
+                        owner_hwnd,
+                        app,
+                        generation,
+                        Some(double_click),
+                        Some(update.clone()),
+                    );
+                } else {
+                    open_pinned_app_for_generation(owner_hwnd, &row.path, generation);
+                }
+                flyout::LiveOutcome::KeepOpen
             } else {
+                primary_action = Some(id);
                 flyout::LiveOutcome::Close
             }
         }
@@ -3177,10 +3281,15 @@ pub(super) fn open_background_apps_flyout(
                     let app = row.app.as_ref();
                     match action {
                         APP_ROW_OPEN_OFFSET => {
-                            let generation =
-                                primary_generation.unwrap_or_else(next_activation_generation);
+                            let generation = next_activation_generation();
                             if let Some(app) = app {
-                                activate_or_relaunch(owner_hwnd, app, generation);
+                                activate_or_relaunch(
+                                    owner_hwnd,
+                                    app,
+                                    generation,
+                                    Some(false),
+                                    None,
+                                );
                             } else {
                                 open_pinned_app_for_generation(owner_hwnd, path, generation);
                             }
