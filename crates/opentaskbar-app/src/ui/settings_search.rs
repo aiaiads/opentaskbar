@@ -422,7 +422,7 @@ pub(crate) fn catalog(
             "dynamic island follow active mouse cursor display monitor fare",
         )],
     );
-    // Dock — interactions (row_ids must stay identical to `target_row` ids in `ui/settings.rs`)
+    // Dock — interactions (row_ids must stay identical to `setting_row` ids in `ui/settings.rs`)
     add(
         SettingsPage::Dock,
         "SectionInteractions",

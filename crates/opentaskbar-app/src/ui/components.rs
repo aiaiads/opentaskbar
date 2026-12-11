@@ -387,7 +387,8 @@ pub enum ButtonVariant {
     Warning,
 }
 
-/// Opacity applied to a disabled interactive button; it also drops hover, focus and click handling.
+/// The one opacity for disabled state: disabled buttons (which also drop hover, focus and
+/// click handling) and dimmed dependent setting rows alike.
 pub const DISABLED_OPACITY: f32 = 0.45;
 
 /// Semantic button size tiers shared across standard, card, and compact action buttons.

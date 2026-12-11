@@ -256,47 +256,53 @@ impl SettingsView {
                 .into_any_element(),
             wrap_hotkey_row(
                 HotkeySlot::Launcher,
-                self.target_row(
-                    "LauncherHotkey",
+                self.setting_row(
+                    Some("LauncherHotkey"),
                     t,
                     Some("\u{E721}"),
                     loc::t("LauncherHotkey"),
+                    None,
                     hotkey_control(
                         HotkeySlot::Launcher,
                         "btn-hotkey-launcher",
                         "btn-hotkey-launcher-clear",
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
             ),
             wrap_hotkey_row(
                 HotkeySlot::Dock,
-                self.target_row(
-                    "DockHotkey",
+                self.setting_row(
+                    Some("DockHotkey"),
                     t,
                     Some("\u{E765}"),
                     loc::t("DockHotkey"),
+                    None,
                     hotkey_control(
                         HotkeySlot::Dock,
                         "btn-hotkey-dock",
                         "btn-hotkey-dock-clear",
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
             ),
             wrap_hotkey_row(
                 HotkeySlot::IslandToggle,
-                self.target_row(
-                    "HotkeyIslandToggle",
+                self.setting_row(
+                    Some("HotkeyIslandToggle"),
                     t,
                     Some("\u{E8A1}"),
                     loc::t("HotkeyIslandToggle"),
+                    None,
                     hotkey_control(
                         HotkeySlot::IslandToggle,
                         "btn-hotkey-island-toggle",
                         "btn-hotkey-island-toggle-clear",
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
             ),
         ];
@@ -385,32 +391,36 @@ impl SettingsView {
             section_card(
                 t,
                 loc::t("Language"),
-                vec![self.target_row_desc(
-                    "Language",
+                vec![self.setting_row(
+                    Some("Language"),
                     t,
                     Some("\u{E774}"),
                     loc::t("Language"),
-                    loc::t("LanguageDescription"),
+                    Some(loc::t("LanguageDescription").into()),
                     self.make_dropdown("prefs-language", t, lang_opts, cx),
+                    SettingRowLayout::Inline,
                 )],
             )
             .into_any_element(),
             section_card(
                 t,
                 loc::t("ReplaceWindowsTaskbar"),
-                vec![self.target_row_desc(
-                    "ReplaceWindowsTaskbar",
+                vec![self.setting_row(
+                    Some("ReplaceWindowsTaskbar"),
                     t,
                     Some("\u{E8FB}"),
                     loc::t("ReplaceWindowsTaskbar"),
-                    loc::t("SettingDescReplaceWindowsTaskbar"),
+                    Some(loc::t("SettingDescReplaceWindowsTaskbar").into()),
                     self.bool_switch(
                         "sw-replace-windows-taskbar",
                         t,
-                        self.settings.replace_windows_taskbar,
-                        |s| &mut s.replace_windows_taskbar,
+                        BoolSwitchBinding::Field {
+                            checked: self.settings.replace_windows_taskbar,
+                            field: |s| &mut s.replace_windows_taskbar,
+                        },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 )],
             )
             .into_any_element(),
@@ -419,11 +429,12 @@ impl SettingsView {
                     t,
                     loc::t("CheckForUpdates"),
                     vec![
-                        self.target_row(
-                            "StoreUpdates",
+                        self.setting_row(
+                            Some("StoreUpdates"),
                             t,
                             Some("\u{E895}"),
                             loc::t("StoreUpdates"),
+                            None,
                             button(
                                 "btn-store-updates",
                                 t,
@@ -431,6 +442,7 @@ impl SettingsView {
                                 ButtonVariant::Secondary,
                                 cx.listener(|this, _, window, cx| this.check_updates(window, cx)),
                             ),
+                            SettingRowLayout::Inline,
                         )
                         .into_any_element(),
                     ],
@@ -440,32 +452,39 @@ impl SettingsView {
                     t,
                     loc::t("CheckForUpdates"),
                     vec![
-                        self.target_row(
-                            "CheckUpdatesSetting",
+                        self.setting_row(
+                            Some("CheckUpdatesSetting"),
                             t,
                             Some("\u{E895}"),
                             loc::t("CheckUpdatesSetting"),
+                            None,
                             self.bool_switch(
                                 "sw-check-updates",
                                 t,
-                                self.settings.check_updates,
-                                |s| &mut s.check_updates,
+                                BoolSwitchBinding::Field {
+                                    checked: self.settings.check_updates,
+                                    field: |s| &mut s.check_updates,
+                                },
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
-                        self.target_row_desc(
-                            "AutoUpdateSetting",
+                        self.setting_row(
+                            Some("AutoUpdateSetting"),
                             t,
                             Some("\u{E896}"),
                             loc::t("AutoUpdateSetting"),
-                            loc::t("AutoUpdateSettingDescription"),
+                            Some(loc::t("AutoUpdateSettingDescription").into()),
                             self.bool_switch(
                                 "sw-auto-update",
                                 t,
-                                self.settings.auto_update,
-                                |s| &mut s.auto_update,
+                                BoolSwitchBinding::Field {
+                                    checked: self.settings.auto_update,
+                                    field: |s| &mut s.auto_update,
+                                },
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         {
                             let mut controls = div()
@@ -514,29 +533,34 @@ impl SettingsView {
             section_card(t, loc::t("SectionSystem"), {
                 #[cfg_attr(feature = "store", allow(unused_mut))]
                 let mut rows: Vec<AnyElement> = vec![
-                    self.target_row(
-                        "Startup",
+                    self.setting_row(
+                        Some("Startup"),
                         t,
                         Some("\u{E7E8}"),
                         loc::t("Startup"),
-                        ios_switch(
+                        None,
+                        self.bool_switch(
                             "sw-startup",
                             t,
-                            self.startup_enabled,
-                            cx.listener(|this, _, _, cx| {
-                                let next = !this.startup_enabled;
-                                // set_enabled writes either the portable Run key (honouring
-                                // StartupApproved) or the MSIX StartupTask. sync_all only repairs
-                                // an existing registration and must stay on the startup path.
-                                let write_error = startup_registration::set_enabled(next);
-                                let observed = startup_registration::read();
-                                let (enabled, error) =
-                                    resolve_startup_toggle(next, write_error, observed);
-                                this.startup_enabled = enabled;
-                                this.startup_status = error.map(loc::t).unwrap_or_default();
-                                cx.notify();
-                            }),
+                            BoolSwitchBinding::Custom {
+                                checked: self.startup_enabled,
+                                on_toggle: std::rc::Rc::new(|this, _win, cx| {
+                                    let next = !this.startup_enabled;
+                                    // set_enabled writes either the portable Run key (honouring
+                                    // StartupApproved) or the MSIX StartupTask. sync_all only repairs
+                                    // an existing registration and must stay on the startup path.
+                                    let write_error = startup_registration::set_enabled(next);
+                                    let observed = startup_registration::read();
+                                    let (enabled, error) =
+                                        resolve_startup_toggle(next, write_error, observed);
+                                    this.startup_enabled = enabled;
+                                    this.startup_status = error.map(loc::t).unwrap_or_default();
+                                    cx.notify();
+                                }),
+                            },
+                            cx,
                         ),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                     div()
@@ -545,55 +569,62 @@ impl SettingsView {
                         .text_color(rgba(t.text_secondary))
                         .child(self.startup_status.clone())
                         .into_any_element(),
-                    self.target_row_desc(
-                        "CommandPaletteCompat",
+                    self.setting_row(
+                        Some("CommandPaletteCompat"),
                         t,
                         Some("\u{E756}"),
                         loc::t("CommandPaletteCompat"),
-                        loc::t("SettingDescCommandPaletteCompat"),
+                        Some(loc::t("SettingDescCommandPaletteCompat").into()),
                         self.bool_switch(
                             "sw-command-palette-compat",
                             t,
-                            self.settings.command_palette_compat_enabled,
-                            |s| &mut s.command_palette_compat_enabled,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.command_palette_compat_enabled,
+                                field: |s| &mut s.command_palette_compat_enabled,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                 ];
                 if crate::platform::uri_protocol::is_supported()
                     || opentaskbar_platform::app_identity::is_packaged()
                 {
-                    rows.push(self.target_row_desc(
-                        "UriProtocolRegistration",
+                    rows.push(self.setting_row(
+                        Some("UriProtocolRegistration"),
                         t,
                         Some("\u{E71B}"),
                         loc::t("UriProtocolRegistration"),
-                        loc::t("SettingDescUriProtocolRegistration"),
-                        ios_switch(
+                        Some(loc::t("SettingDescUriProtocolRegistration").into()),
+                        self.bool_switch(
                             "sw-uri-protocol",
                             t,
-                            self.settings.uri_protocol_enabled(),
-                            cx.listener(|this, _, _, cx| {
-                                // One pending preference in every channel, like
-                                // every other setting: the switch reflects the
-                                // in-memory `UriProtocolEnabled` value, Cancel
-                                // reverts it, and Save persists it. The HKCU
-                                // registration (unpackaged) is synced to the
-                                // saved value in `finish_save`; packaged builds
-                                // are gated by the preference itself because the
-                                // manifest registration cannot be withdrawn.
-                                // Never drive the switch from `is_registered()`:
-                                // packaged, that is permanently true.
-                                let next = !this.settings.uri_protocol_enabled();
-                                this.settings.set_uri_protocol_enabled(next);
-                                this.uri_protocol_status = loc::t(if next {
-                                    "UriProtocolEnablePendingSave"
-                                } else {
-                                    "UriProtocolDisablePendingSave"
-                                });
-                                this.auto_save(cx);
-                            }),
+                            BoolSwitchBinding::Custom {
+                                checked: self.settings.uri_protocol_enabled(),
+                                on_toggle: std::rc::Rc::new(|this, _win, cx| {
+                                    // One pending preference in every channel, like
+                                    // every other setting: the switch reflects the
+                                    // in-memory `UriProtocolEnabled` value, Cancel
+                                    // reverts it, and Save persists it. The HKCU
+                                    // registration (unpackaged) is synced to the
+                                    // saved value in `finish_save`; packaged builds
+                                    // are gated by the preference itself because the
+                                    // manifest registration cannot be withdrawn.
+                                    // Never drive the switch from `is_registered()`:
+                                    // packaged, that is permanently true.
+                                    let next = !this.settings.uri_protocol_enabled();
+                                    this.settings.set_uri_protocol_enabled(next);
+                                    this.uri_protocol_status = loc::t(if next {
+                                        "UriProtocolEnablePendingSave"
+                                    } else {
+                                        "UriProtocolDisablePendingSave"
+                                    });
+                                    this.auto_save(cx);
+                                }),
+                            },
+                            cx,
                         ),
+                        SettingRowLayout::Inline,
                     ));
                     if !self.uri_protocol_status.is_empty() {
                         rows.push(
@@ -615,11 +646,12 @@ impl SettingsView {
                 t,
                 loc::t("Backup"),
                 vec![
-                    self.target_row(
-                        "SettingsBackup",
+                    self.setting_row(
+                        Some("SettingsBackup"),
                         t,
                         Some("\u{EDE1}"),
                         loc::t("SettingsBackup"),
+                        None,
                         div()
                             .flex()
                             .items_center()
@@ -739,13 +771,15 @@ impl SettingsView {
                                     );
                                 }),
                             )),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
-                    self.target_row(
-                        "ResetDefaults",
+                    self.setting_row(
+                        Some("ResetDefaults"),
                         t,
                         Some("\u{E777}"),
                         loc::t("ResetDefaults"),
+                        None,
                         button(
                             "btn-reset-all",
                             t,
@@ -770,6 +804,7 @@ impl SettingsView {
                                 );
                             }),
                         ),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                 ],

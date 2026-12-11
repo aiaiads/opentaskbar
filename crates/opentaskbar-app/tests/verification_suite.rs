@@ -1368,11 +1368,7 @@ fn every_search_entry_maps_to_real_target_row() {
     );
     let mut rendered_targets: HashSet<String> = HashSet::new();
 
-    for marker in [
-        "self.target_row(",
-        "self.target_row_desc(",
-        "self.mark_target(",
-    ] {
+    for marker in ["self.highlight_target("] {
         for (offset, _) in settings_src.match_indices(marker) {
             let after = &settings_src[offset + marker.len()..];
             if let Some(first_arg) = after.split(',').next()
@@ -1385,8 +1381,34 @@ fn every_search_entry_maps_to_real_target_row() {
             }
         }
     }
+    // Searchable rows pass `Some("RowId")` (possibly on the line after
+    // `self.setting_row(`) or a conditional `.then_some("RowId")` for the AI
+    // drawer's first-provider-only rows.
+    for (offset, _) in settings_src.match_indices("self.setting_row(") {
+        let after = &settings_src[offset + "self.setting_row(".len()..];
+        if let Some(first_arg) = after.split(',').next()
+            && let Some(id) = first_arg
+                .trim()
+                .strip_prefix("Some(")
+                .map(str::trim)
+                .and_then(|s| s.strip_prefix('"'))
+                .and_then(|s| s.split('"').next())
+        {
+            rendered_targets.insert(id.to_owned());
+        }
+    }
+    for (offset, _) in settings_src.match_indices(".then_some(") {
+        let after = &settings_src[offset + ".then_some(".len()..];
+        if let Some(id) = after
+            .trim_start()
+            .strip_prefix('"')
+            .and_then(|s| s.split('"').next())
+        {
+            rendered_targets.insert(id.to_owned());
+        }
+    }
     // Helper calls `self.surface_row(t, cx, elem_id, "SurfaceX", ...)` and
-    // `self.surface_opacity_row(t, cx, "SurfaceOpacityLabel:X", ...)` delegate to `self.target_row`.
+    // `self.surface_opacity_row(t, cx, "SurfaceOpacityLabel:X", ...)` delegate to `self.setting_row`.
     for (marker, arg_index) in [
         ("self.surface_row(", 3usize),
         ("self.surface_opacity_row(", 2usize),
@@ -1405,7 +1427,7 @@ fn every_search_entry_maps_to_real_target_row() {
     }
     // Animation rows bind through `animation_slider(("RowId", "slider-id"), ...)`
     // tuples and the `EVENT_CARDS` table, so their ids never appear as a
-    // literal first argument of `target_row`.
+    // literal first argument of `setting_row`.
     let animations_src = include_str!("../src/ui/settings/pages/animations.rs");
     assert!(
         animations_src.contains("effect_row: \""),
@@ -1452,20 +1474,21 @@ fn every_search_entry_maps_to_real_target_row() {
     for w in catalog_widgets() {
         rendered_targets.insert(format!("widget-{}", w.id));
     }
-    // Developer widget drawers mark their secret and account rows dynamically with `mark_target`.
+    // Developer widget drawers bind their secret and account rows dynamically with `setting_row(Some(key), ..)`.
     let developer_drawer_src = include_str!("../src/ui/settings/widget_cards/developer_drawer.rs");
     assert!(
-        developer_drawer_src.contains("self.mark_target(key,"),
+        developer_drawer_src.contains("self.setting_row(")
+            && developer_drawer_src.contains("Some(key),"),
         "developer_drawer.rs must continue marking dynamic setting rows"
     );
     for id in testing::developer_setting_target_ids() {
         rendered_targets.insert(id.to_owned());
     }
-    // Finance widget drawers mark their secret and config rows dynamically with `mark_target`.
+    // Finance widget drawers bind their secret and config rows dynamically with `setting_row(Some(key), ..)`.
     let finance_drawer_src = include_str!("../src/ui/settings/widget_cards/finance_drawer.rs");
     assert!(
-        finance_drawer_src.contains("self.mark_target(\n            key,")
-            || finance_drawer_src.contains("self.mark_target(key,"),
+        finance_drawer_src.contains("self.setting_row(")
+            && finance_drawer_src.contains("Some(key),"),
         "finance_drawer.rs must continue marking dynamic setting rows"
     );
     for id in testing::finance_setting_target_ids() {

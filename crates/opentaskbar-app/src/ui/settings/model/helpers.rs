@@ -431,7 +431,7 @@ pub const DEVELOPER_WIDGET_GLYPH: &str = "\u{E943}";
 pub const FINANCE_WIDGET_GLYPH: &str = "\u{E8C7}";
 pub const FALLBACK_WIDGET_GLYPH: &str = "\u{F246}";
 
-/// Maps every Settings `target_row` ID to its localized description key so no setting row
+/// Maps every Settings row ID to its localized description key so no setting row
 /// renders without a concise explanation.
 pub fn setting_description_key(id: &str) -> Option<&'static str> {
     Some(match id {

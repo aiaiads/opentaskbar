@@ -505,7 +505,15 @@ impl SettingsView {
             "surf-settings" => "\u{E713}",
             _ => "\u{E81E}",
         };
-        self.target_row(row_id, t, Some(glyph), label, dd)
+        self.setting_row(
+            Some(row_id),
+            t,
+            Some(glyph),
+            label,
+            None,
+            dd,
+            SettingRowLayout::Inline,
+        )
     }
 
     /// One independent opacity row per surface (dock / menu / widget / settings).
@@ -532,11 +540,12 @@ impl SettingsView {
             SurfaceKind::Widget => "\u{F246}",
             SurfaceKind::Settings => "\u{E713}",
         };
-        self.target_row(
-            row_id,
+        self.setting_row(
+            Some(row_id),
             t,
             Some(glyph),
             label,
+            None,
             live_slider(
                 slider_id,
                 t,
@@ -585,6 +594,7 @@ impl SettingsView {
                     })
                 },
             ),
+            SettingRowLayout::Inline,
         )
     }
 

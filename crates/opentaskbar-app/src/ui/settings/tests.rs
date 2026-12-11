@@ -536,7 +536,7 @@ fn settings_navigation_switches_to_an_icon_rail_at_the_design_breakpoints() {
 }
 
 #[test]
-fn dock_hide_toggle_target_rows_match_search_row_ids() {
+fn dock_hide_toggle_setting_rows_match_search_row_ids() {
     // Search results jump to a rendered row by `row_id`; a mismatch silently lands nowhere.
     // The Settings module tree is scanned as one combined source string.
     let source = concat!(
@@ -586,10 +586,11 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
         include_str!("pages/widgets.rs"),
     );
     let rendered_ids: Vec<&str> = source
-        .match_indices("self.target_row(")
+        .match_indices("self.setting_row(")
         .filter_map(|(offset, _)| {
-            let after = &source[offset + "self.target_row(".len()..];
+            let after = &source[offset + "self.setting_row(".len()..];
             let first_arg = after.split(',').next()?.trim();
+            let first_arg = first_arg.strip_prefix("Some(")?.trim();
             first_arg.strip_prefix('"')?.split('"').next()
         })
         .collect();
@@ -597,7 +598,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
     for row_id in ["ShowSearchButton", "ShowTaskViewButton"] {
         assert!(
             rendered_ids.contains(&row_id),
-            "{row_id} is not a rendered target_row id"
+            "{row_id} is not a rendered setting_row id"
         );
         let hits: Vec<_> = catalog
             .iter()
@@ -611,7 +612,7 @@ fn dock_hide_toggle_target_rows_match_search_row_ids() {
     for row_id in ["LauncherHotkey", "DockHotkey", "HotkeyIslandToggle"] {
         assert!(
             rendered_ids.contains(&row_id),
-            "{row_id} is not a rendered target_row id"
+            "{row_id} is not a rendered setting_row id"
         );
         let hits: Vec<_> = catalog
             .iter()

@@ -213,34 +213,41 @@ impl SettingsView {
             loc::t("EmailNotConnected")
         };
         let mut rows = vec![
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E8D7}"),
                 loc::t("EmailClientId"),
-                client_id_description,
+                Some(client_id_description.into()),
                 client_id_button,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E77B}"),
                 loc::t("GitHubActivityAccount"),
-                account_description,
+                Some(account_description.into()),
                 account_controls,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         ];
         for account in &self.email_accounts {
             rows.push(
-                setting_row_desc(
-                    t,
-                    Some("\u{E715}"),
-                    account.address.clone(),
-                    loc::t("EmailAvailable"),
-                    div(),
-                )
-                .id(SharedString::from(format!("email-account-{}", account.id)))
-                .into_any_element(),
+                div()
+                    .id(SharedString::from(format!("email-account-{}", account.id)))
+                    .child(self.setting_row(
+                        None,
+                        t,
+                        Some("\u{E715}"),
+                        account.address.clone(),
+                        Some(loc::t("EmailAvailable").into()),
+                        div(),
+                        SettingRowLayout::Inline,
+                    ))
+                    .into_any_element(),
             );
         }
 
@@ -249,11 +256,12 @@ impl SettingsView {
             .map(|minutes| (loc::t_fmt("MinutesShort", &[&minutes.to_string()]), minutes))
             .collect();
         rows.push(
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E895}"),
                 loc::t("GitHubActivityRefresh"),
-                loc::t("EmailRefreshDescription"),
+                Some(loc::t("EmailRefreshDescription").into()),
                 self.enum_dropdown(
                     "email-refresh-interval",
                     t,
@@ -265,26 +273,31 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         );
         rows.push(
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E7F4}"),
                 loc::t("EmailUnreadOnly"),
-                loc::t("EmailUnreadOnlyDescription"),
+                Some(loc::t("EmailUnreadOnlyDescription").into()),
                 div(),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         );
         rows.push(
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E8A5}"),
                 loc::t("EmailPreviewsUnavailable"),
-                loc::t("EmailPreviewsUnavailableDescription"),
+                Some(loc::t("EmailPreviewsUnavailableDescription").into()),
                 div(),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         );

@@ -199,12 +199,14 @@ impl SettingsView {
             .stock_market_key_status
             .clone()
             .unwrap_or_else(|| loc::t("StockMarketApiKeyDescription"));
-        setting_row_desc(
+        self.setting_row(
+            None,
             t,
             Some("\u{E8D7}"),
             loc::t("AiUsageApiKeyLabel"),
-            description,
+            Some(description.into()),
             key_controls,
+            SettingRowLayout::Inline,
         )
         .into_any_element()
     }
@@ -293,19 +295,22 @@ impl SettingsView {
             .collect();
 
         vec![
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E8D7}"),
                 loc::t("StockMarketTicker"),
-                symbol_description,
+                Some(symbol_description.into()),
                 ticker_controls,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E8C7}"),
                 loc::t("StockMarketExchange"),
-                loc::t("StockMarketExchangeDescription"),
+                Some(loc::t("StockMarketExchangeDescription").into()),
                 self.enum_dropdown(
                     "stockmarket-exchange",
                     t,
@@ -320,13 +325,15 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E895}"),
                 loc::t("CurrencyRefresh"),
-                loc::t("StockMarketRefreshDescription"),
+                Some(loc::t("StockMarketRefreshDescription").into()),
                 self.enum_dropdown(
                     "stockmarket-refresh",
                     t,
@@ -338,13 +345,15 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E787}"),
                 loc::t("StockMarketTimezone"),
-                loc::t("StockMarketTimezoneDescription"),
+                Some(loc::t("StockMarketTimezoneDescription").into()),
                 div()
                     .px(px(10.0))
                     .h(px(30.0))
@@ -355,14 +364,16 @@ impl SettingsView {
                     .text_size(px(fonts::scaled_size(11.5)))
                     .text_color(rgba(t.text_secondary))
                     .child(loc::t("StockMarketTimezoneAuto")),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
             self.render_stock_market_key_row(t, window, cx),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E71B}"),
                 loc::t("StockMarketConnectMarketData"),
-                loc::t("StockMarketAccountDescription"),
+                Some(loc::t("StockMarketAccountDescription").into()),
                 button(
                     "stockmarket-provider-account",
                     t,
@@ -372,6 +383,7 @@ impl SettingsView {
                         pins::launch("https://www.marketdata.app".to_owned());
                     }),
                 ),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         ]

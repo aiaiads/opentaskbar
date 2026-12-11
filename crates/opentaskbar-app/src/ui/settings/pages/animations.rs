@@ -153,7 +153,15 @@ impl SettingsView {
             },
             cx,
         );
-        self.target_row(row, t, Some("\u{E945}"), title, control)
+        self.setting_row(
+            Some(row),
+            t,
+            Some("\u{E945}"),
+            title,
+            None,
+            control,
+            SettingRowLayout::Inline,
+        )
     }
 
     fn magnification_card(&self, t: &UiTheme, cx: &mut Context<Self>) -> AnyElement {
@@ -208,18 +216,22 @@ impl SettingsView {
                 cx,
             ),
         ];
-        let mut rows = vec![self.target_row(
-            "AnimMagnifySwitch",
+        let mut rows = vec![self.setting_row(
+            Some("AnimMagnifySwitch"),
             t,
             Some("\u{E71E}"),
             loc::t("Magnification"),
+            None,
             self.bool_switch(
                 "sw-anim-magnify",
                 t,
-                self.settings.magnification_enabled,
-                |s| &mut s.magnification_enabled,
+                BoolSwitchBinding::Field {
+                    checked: self.settings.magnification_enabled,
+                    field: |s| &mut s.magnification_enabled,
+                },
                 cx,
             ),
+            SettingRowLayout::Inline,
         )];
         let off = !self.settings.magnification_enabled;
         // Dock-growth and preset strength live with the switch they modify;
@@ -230,19 +242,22 @@ impl SettingsView {
                 t,
                 off,
                 loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Magnification")]),
-                self.target_row_desc(
-                    "MagnificationExpandsDock",
+                self.setting_row(
+                    Some("MagnificationExpandsDock"),
                     t,
                     Some("\u{E71E}"),
                     loc::t("MagnificationExpandsDock"),
-                    loc::t("MagnificationExpandsDockDescription"),
+                    Some(loc::t("MagnificationExpandsDockDescription").into()),
                     self.bool_switch(
                         "sw-anim-mag-expands-dock",
                         t,
-                        self.settings.magnification_expands_dock,
-                        |s| &mut s.magnification_expands_dock,
+                        BoolSwitchBinding::Field {
+                            checked: self.settings.magnification_expands_dock,
+                            field: |s| &mut s.magnification_expands_dock,
+                        },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 self.disabled_hint_state(),
                 cx,
@@ -255,11 +270,12 @@ impl SettingsView {
                 t,
                 off,
                 loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Magnification")]),
-                self.target_row(
-                    "FisheyeIntensity",
+                self.setting_row(
+                    Some("FisheyeIntensity"),
                     t,
                     Some("\u{E9E9}"),
                     loc::t("FisheyeIntensity"),
+                    None,
                     self.enum_dropdown(
                         "anim-fisheye",
                         t,
@@ -276,6 +292,7 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 self.disabled_hint_state(),
                 cx,
@@ -333,12 +350,14 @@ impl SettingsView {
             },
             cx,
         );
-        let mut rows = vec![self.target_row(
-            card.effect_row,
+        let mut rows = vec![self.setting_row(
+            Some(card.effect_row),
             t,
             Some("\u{E945}"),
             loc::t("AnimEffect"),
+            None,
             picker,
+            SettingRowLayout::Inline,
         )];
         if current.effect != IconEffect::None {
             let spin = current.effect == IconEffect::Spin;
@@ -371,22 +390,23 @@ impl SettingsView {
             ));
             let loops = is_mouseover && animations.mouseover_loops;
             if is_mouseover {
-                let switch = ios_switch(
+                let switch = self.bool_switch(
                     "sw-anim-hover-loop",
                     t,
-                    loops,
-                    cx.listener(|this, _, _, cx| {
-                        let slot = &mut this.settings.icon_animations.mouseover_loops;
-                        *slot = !*slot;
-                        this.auto_save(cx);
-                    }),
+                    BoolSwitchBinding::Field {
+                        checked: loops,
+                        field: |s| &mut s.icon_animations.mouseover_loops,
+                    },
+                    cx,
                 );
-                rows.push(self.target_row(
-                    "AnimMouseoverLoop",
+                rows.push(self.setting_row(
+                    Some("AnimMouseoverLoop"),
                     t,
                     Some("\u{E8EE}"),
                     loc::t("AnimLoop"),
+                    None,
                     switch,
+                    SettingRowLayout::Inline,
                 ));
             }
             // A looping effect has no repeat count.
@@ -405,12 +425,14 @@ impl SettingsView {
                     move |s, v| event(&mut s.icon_animations).repeat = v,
                     cx,
                 );
-                rows.push(self.target_row(
-                    card.repeat_row,
+                rows.push(self.setting_row(
+                    Some(card.repeat_row),
                     t,
                     Some("\u{E8EE}"),
                     loc::t("AnimRepeat"),
+                    None,
                     stepper,
+                    SettingRowLayout::Inline,
                 ));
             }
         }
@@ -436,12 +458,14 @@ impl SettingsView {
             },
             cx,
         );
-        let mut rows = vec![self.target_row(
-            "AnimAppearEffect",
+        let mut rows = vec![self.setting_row(
+            Some("AnimAppearEffect"),
             t,
             Some("\u{E945}"),
             loc::t("AnimEffect"),
+            None,
             picker,
+            SettingRowLayout::Inline,
         )];
         // A plain fade has no strength to adjust.
         if !matches!(current.effect, AppearEffect::None | AppearEffect::Fade) {
@@ -492,12 +516,14 @@ impl SettingsView {
             },
             cx,
         );
-        let mut rows = vec![self.target_row(
-            "AnimVanishEffect",
+        let mut rows = vec![self.setting_row(
+            Some("AnimVanishEffect"),
             t,
             Some("\u{E945}"),
             loc::t("AnimEffect"),
+            None,
             picker,
+            SettingRowLayout::Inline,
         )];
         // Fade and Spin have nothing that strength would change.
         if matches!(
@@ -538,36 +564,44 @@ impl SettingsView {
             t,
             loc::t("Animations"),
             vec![
-                self.target_row(
-                    "AnimMasterSwitch",
+                self.setting_row(
+                    Some("AnimMasterSwitch"),
                     t,
                     Some("\u{E945}"),
                     loc::t("Animations"),
+                    None,
                     self.bool_switch(
                         "sw-anim-master",
                         t,
-                        enabled,
-                        |s| &mut s.animations_enabled,
+                        BoolSwitchBinding::Field {
+                            checked: enabled,
+                            field: |s| &mut s.animations_enabled,
+                        },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 disabled_hint(
                     SharedString::from("hint-animations-1"),
                     t,
                     !enabled,
                     loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Animations")]),
-                    self.target_row(
-                        "AnimGenieEffect",
+                    self.setting_row(
+                        Some("AnimGenieEffect"),
                         t,
                         Some("\u{E945}"),
                         loc::t("AnimGenieEffect"),
+                        None,
                         self.bool_switch(
                             "sw-anim-genie",
                             t,
-                            self.settings.genie_effect,
-                            |s| &mut s.genie_effect,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.genie_effect,
+                                field: |s| &mut s.genie_effect,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                     self.disabled_hint_state(),
                     cx,
@@ -605,11 +639,12 @@ impl SettingsView {
                         t,
                         !enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("Animations")]),
-                        self.target_row(
-                            "AnimationFps",
+                        self.setting_row(
+                            Some("AnimationFps"),
                             t,
                             Some("\u{EC4A}"),
                             loc::t("AnimationFps"),
+                            None,
                             self.setting_slider(
                                 "anim-fps",
                                 t,
@@ -632,17 +667,19 @@ impl SettingsView {
                                 },
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
                     )
                     .into_any_element()
                 },
-                self.target_row(
-                    "AnimResetAll",
+                self.setting_row(
+                    Some("AnimResetAll"),
                     t,
                     Some("\u{E72C}"),
                     loc::t("AnimResetAll"),
+                    None,
                     button(
                         "btn-reset-animations",
                         t,
@@ -654,6 +691,7 @@ impl SettingsView {
                             this.auto_save(cx);
                         }),
                     ),
+                    SettingRowLayout::Inline,
                 ),
             ],
         )

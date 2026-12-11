@@ -78,7 +78,7 @@ impl SettingsView {
             action_bar = action_bar.child(badge(t, self.theme_status.clone(), true));
         }
         gallery_rows.push(
-            self.mark_target("ThemePack", t, action_bar)
+            self.highlight_target("ThemePack", t, action_bar)
                 .into_any_element(),
         );
 
@@ -182,12 +182,21 @@ impl SettingsView {
         );
 
         let mut color_mode_rows: Vec<AnyElement> = vec![
-            self.target_row("Theme", t, Some("\u{E790}"), loc::t("Theme"), theme_dd),
-            self.target_row(
-                "DockCornerRadius",
+            self.setting_row(
+                Some("Theme"),
+                t,
+                Some("\u{E790}"),
+                loc::t("Theme"),
+                None,
+                theme_dd,
+                SettingRowLayout::Inline,
+            ),
+            self.setting_row(
+                Some("DockCornerRadius"),
                 t,
                 Some("\u{F158}"),
                 loc::t("DockCornerRadius"),
+                None,
                 div()
                     .flex()
                     .items_center()
@@ -219,6 +228,7 @@ impl SettingsView {
                             }),
                         ))
                     }),
+                SettingRowLayout::Inline,
             ),
         ];
 
@@ -337,18 +347,24 @@ impl SettingsView {
         let container_pct =
             (self.settings.icon_container_opacity.clamp(0.0, 1.0) * 100.0).round() as i32;
         color_mode_rows.extend([
-            crate::ui::components::setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E7F4}"),
                 loc::t("ShellStyleLabel"),
+                None,
                 shell_style_dd,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            crate::ui::components::setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{F158}"),
                 loc::t("CornerStyleLabel"),
+                None,
                 corner_style_dd,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
             disabled_hint(
@@ -356,10 +372,12 @@ impl SettingsView {
                 t,
                 self.settings.dock_shell_style != DockShellStyle::SplitIslands,
                 loc::t("DisabledReasonSplitIslands"),
-                crate::ui::components::setting_row(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E71E}"),
                     loc::t("IslandGapLabel"),
+                    None,
                     self.setting_slider(
                         "island-gap",
                         t,
@@ -376,16 +394,20 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 self.disabled_hint_state(),
                 cx,
             )
             .into_any_element(),
-            crate::ui::components::setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E8B0}"),
                 loc::t("IconContainerLabel"),
+                None,
                 icon_container_dd,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
             disabled_hint(
@@ -393,10 +415,12 @@ impl SettingsView {
                 t,
                 self.settings.icon_container_style == IconContainerStyle::None,
                 loc::t("DisabledReasonIconContainerNone"),
-                crate::ui::components::setting_row(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E771}"),
                     loc::t("IconContainerOpacityLabel"),
+                    None,
                     self.setting_slider(
                         "icon-bubble-opacity",
                         t,
@@ -413,23 +437,30 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 self.disabled_hint_state(),
                 cx,
             )
             .into_any_element(),
-            crate::ui::components::setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E945}"),
                 loc::t("ActiveIndicatorLabel"),
+                None,
                 indicator_dd,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
-            crate::ui::components::setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E706}"),
                 loc::t("GlassRimLabel"),
+                None,
                 rim_dd,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         ]);
@@ -447,11 +478,12 @@ impl SettingsView {
             let readability_pct =
                 (self.settings.glass_readability.clamp(0.0, 1.0) * 100.0).round() as i32;
             color_mode_rows.extend([
-                self.target_row(
-                    "GlassBlurLabel",
+                self.setting_row(
+                    Some("GlassBlurLabel"),
                     t,
                     Some("\u{EB42}"),
                     loc::t("GlassBlurLabel"),
+                    None,
                     self.setting_slider(
                         "glass-blur",
                         t,
@@ -468,12 +500,14 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
-                self.target_row(
-                    "GlassSaturationLabel",
+                self.setting_row(
+                    Some("GlassSaturationLabel"),
                     t,
                     Some("\u{E771}"),
                     loc::t("GlassSaturationLabel"),
+                    None,
                     self.setting_slider(
                         "glass-sat",
                         t,
@@ -491,12 +525,14 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
-                self.target_row(
-                    "GlassEdgeGlowLabel",
+                self.setting_row(
+                    Some("GlassEdgeGlowLabel"),
                     t,
                     Some("\u{E706}"),
                     loc::t("GlassEdgeGlowLabel"),
+                    None,
                     self.setting_slider(
                         "glass-edge",
                         t,
@@ -513,12 +549,14 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
-                self.target_row(
-                    "GlassReadabilityLabel",
+                self.setting_row(
+                    Some("GlassReadabilityLabel"),
                     t,
                     Some("\u{E7B3}"),
                     loc::t("GlassReadabilityLabel"),
+                    None,
                     self.setting_slider(
                         "glass-readability",
                         t,
@@ -535,27 +573,36 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
-                self.target_row(
-                    "GlassPointerLightLabel",
+                self.setting_row(
+                    Some("GlassPointerLightLabel"),
                     t,
                     Some("\u{E8B0}"),
                     loc::t("GlassPointerLightLabel"),
-                    ios_switch(
+                    None,
+                    self.bool_switch(
                         "sw-glass-ptr",
                         t,
-                        self.settings.glass_pointer_light,
-                        cx.listener(|this, _, win, cx| {
-                            this.settings.glass_pointer_light = !this.settings.glass_pointer_light;
-                            this.sync_settings_glass(win);
-                            this.auto_save(cx);
-                        }),
+                        BoolSwitchBinding::Custom {
+                            checked: self.settings.glass_pointer_light,
+                            on_toggle: std::rc::Rc::new(|this, win, cx| {
+                                this.settings.glass_pointer_light =
+                                    !this.settings.glass_pointer_light;
+                                this.sync_settings_glass(win);
+                                this.auto_save(cx);
+                            }),
+                        },
+                        cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
-                crate::ui::components::setting_row(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{EB42}"),
                     loc::t("GlassNoiseLabel"),
+                    None,
                     self.setting_slider(
                         "glass-noise",
                         t,
@@ -572,6 +619,7 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             ]);
@@ -584,7 +632,7 @@ impl SettingsView {
         // SurfaceOpacityLabel:Dock/Menu/Widget/Settings/Surfaces.
         // ---------------------------------------------------------------------
         let mut surface_rows: Vec<AnyElement> = vec![
-            self.mark_target(
+            self.highlight_target(
                 "DockBackground",
                 t,
                 div().child(self.surface_row(
@@ -634,7 +682,7 @@ impl SettingsView {
                 self.settings.dynamic_island_background,
                 |settings, value| settings.dynamic_island_background = value,
             ),
-            self.mark_target(
+            self.highlight_target(
                 "DockOpacity",
                 t,
                 div().child(disabled_hint(
@@ -661,7 +709,7 @@ impl SettingsView {
                 )),
             )
             .into_any_element(),
-            self.mark_target(
+            self.highlight_target(
                 "SurfaceOpacityLabel:Surfaces",
                 t,
                 div().child(disabled_hint(
@@ -739,8 +787,8 @@ impl SettingsView {
                 t,
                 self.settings.dynamic_island_background != SurfaceBackground::Glass,
                 loc::t("DisabledReasonOpacityGlassOnly"),
-                self.target_row_desc(
-                    "DynamicIslandOpacity",
+                self.setting_row(
+                    Some("DynamicIslandOpacity"),
                     t,
                     Some("\u{E8A1}"),
                     format!(
@@ -748,7 +796,7 @@ impl SettingsView {
                         loc::t("DynamicIslandTitle"),
                         loc::t("SurfaceOpacityLabel")
                     ),
-                    loc::t("DynamicIslandOpacityDescription"),
+                    Some(loc::t("DynamicIslandOpacityDescription").into()),
                     self.setting_slider(
                         "di-opacity",
                         t,
@@ -767,13 +815,14 @@ impl SettingsView {
                         },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 ),
                 self.disabled_hint_state(),
                 cx,
             )
             .into_any_element(),
-            self.target_row_desc(
-                "DynamicIslandUseTheme",
+            self.setting_row(
+                Some("DynamicIslandUseTheme"),
                 t,
                 Some("\u{E790}"),
                 format!(
@@ -781,14 +830,17 @@ impl SettingsView {
                     loc::t("DynamicIslandTitle"),
                     loc::t("DynamicIslandUseTheme")
                 ),
-                loc::t("SettingDescDynamicIslandUseTheme"),
+                Some(loc::t("SettingDescDynamicIslandUseTheme").into()),
                 self.bool_switch(
                     "di-use-theme",
                     t,
-                    self.settings.dynamic_island_use_theme,
-                    |s| &mut s.dynamic_island_use_theme,
+                    BoolSwitchBinding::Field {
+                        checked: self.settings.dynamic_island_use_theme,
+                        field: |s| &mut s.dynamic_island_use_theme,
+                    },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
             {
                 let island_color = self
@@ -833,12 +885,12 @@ impl SettingsView {
                             .text_color(rgba(t.text_primary))
                             .child(island_color.unwrap_or_else(|| loc::t("Automatic"))),
                     );
-                self.target_row_desc(
-                    "DynamicIslandBackground",
+                self.setting_row(
+                    Some("DynamicIslandBackground"),
                     t,
                     Some("\u{E790}"),
                     loc::t("DynamicIslandBackground"),
-                    loc::t("DynamicIslandBackgroundDescription"),
+                    Some(loc::t("DynamicIslandBackgroundDescription").into()),
                     div()
                         .flex()
                         .items_center()
@@ -857,6 +909,7 @@ impl SettingsView {
                                 }),
                             ))
                         }),
+                    SettingRowLayout::Inline,
                 )
             },
         ];
@@ -993,15 +1046,15 @@ impl SettingsView {
                 _ => "SurfaceBorderSettings",
             };
             surface_rows.push(
-                self.target_row_desc(
-                    border_target,
+                self.setting_row(
+                    Some(border_target),
                     t,
                     Some("\u{E790}"),
                     loc::t_fmt(
                         "BorderStyleRowLabel",
                         &[&label, &loc::t("BorderStyleLabel")],
                     ),
-                    loc::t("SettingDescBorderStyle"),
+                    Some(loc::t("SettingDescBorderStyle").into()),
                     div()
                         .flex()
                         .items_center()
@@ -1019,6 +1072,7 @@ impl SettingsView {
                                 }),
                             ))
                         }),
+                    SettingRowLayout::Inline,
                 ),
             );
         }
@@ -1031,28 +1085,34 @@ impl SettingsView {
                 t,
                 loc::t("SectionShellButtonColors"),
                 vec![
-                    self.target_row(
-                        "StartButtonColor",
+                    self.setting_row(
+                        Some("StartButtonColor"),
                         t,
                         Some("\u{E790}"),
                         loc::t("StartButtonColor"),
+                        None,
                         self.shell_color_control(t, cx, crate::dock::ShellButton::Start),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
-                    self.target_row(
-                        "SearchButtonColor",
+                    self.setting_row(
+                        Some("SearchButtonColor"),
                         t,
                         Some("\u{E790}"),
                         loc::t("SearchButtonColor"),
+                        None,
                         self.shell_color_control(t, cx, crate::dock::ShellButton::Search),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
-                    self.target_row(
-                        "TaskViewButtonColor",
+                    self.setting_row(
+                        Some("TaskViewButtonColor"),
                         t,
                         Some("\u{E790}"),
                         loc::t("TaskViewButtonColor"),
+                        None,
                         self.shell_color_control(t, cx, crate::dock::ShellButton::TaskView),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                 ],
@@ -1117,12 +1177,12 @@ impl SettingsView {
                                 }),
                             });
                         }
-                        self.target_row_desc(
-                            "UiFontFamily",
+                        self.setting_row(
+                            Some("UiFontFamily"),
                             t,
                             Some("\u{E8D3}"),
                             loc::t("UiFontFamily"),
-                            loc::t("SettingDescUiFontFamily"),
+                            Some(loc::t("SettingDescUiFontFamily").into()),
                             self.make_searchable_dropdown(
                                 "ui-font-family",
                                 t,
@@ -1130,14 +1190,15 @@ impl SettingsView {
                                 &font_options,
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         )
                     },
-                    self.target_row_desc(
-                        "UiFontSize",
+                    self.setting_row(
+                        Some("UiFontSize"),
                         t,
                         Some("\u{E8D3}"),
                         loc::t("UiFontSize"),
-                        loc::t("SettingDescUiFontSize"),
+                        Some(loc::t("SettingDescUiFontSize").into()),
                         self.setting_slider(
                             "ui-font-size",
                             t,
@@ -1157,6 +1218,7 @@ impl SettingsView {
                             },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                 ],
             )
@@ -1185,7 +1247,7 @@ impl SettingsView {
                 t,
                 loc::t("SectionDisplayCare"),
                 vec![
-                    self.mark_target(
+                    self.highlight_target(
                         "SurfaceTrueBlack",
                         t,
                         div()
@@ -1198,49 +1260,56 @@ impl SettingsView {
                             .child(loc::t("SurfaceTrueBlack")),
                     )
                     .into_any_element(),
-                    self.target_row_desc(
-                        "OledReduceGlow",
+                    self.setting_row(
+                        Some("OledReduceGlow"),
                         t,
                         Some("\u{E706}"),
                         loc::t("OledReduceGlow"),
-                        loc::t("OledReduceGlowHelp"),
-                        ios_switch(
+                        Some(loc::t("OledReduceGlowHelp").into()),
+                        self.bool_switch(
                             "sw-oled-reduce-glow",
                             t,
-                            self.settings.oled_reduce_glow_enabled,
-                            cx.listener(|this, _, win, cx| {
-                                this.settings.oled_reduce_glow_enabled =
-                                    !this.settings.oled_reduce_glow_enabled;
-                                this.sync_settings_glass(win);
-                                this.auto_save(cx);
-                            }),
+                            BoolSwitchBinding::Custom {
+                                checked: self.settings.oled_reduce_glow_enabled,
+                                on_toggle: std::rc::Rc::new(|this, win, cx| {
+                                    this.settings.oled_reduce_glow_enabled =
+                                        !this.settings.oled_reduce_glow_enabled;
+                                    this.sync_settings_glass(win);
+                                    this.auto_save(cx);
+                                }),
+                            },
+                            cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row_desc(
-                        "BurnInShift",
+                    self.setting_row(
+                        Some("BurnInShift"),
                         t,
                         Some("\u{EC4A}"),
                         loc::t("BurnInShift"),
-                        loc::t("BurnInShiftHelp"),
+                        Some(loc::t("BurnInShiftHelp").into()),
                         self.bool_switch(
                             "sw-burn-in-shift",
                             t,
-                            self.settings.burn_in_shift_enabled,
-                            |s| &mut s.burn_in_shift_enabled,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.burn_in_shift_enabled,
+                                field: |s| &mut s.burn_in_shift_enabled,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                     disabled_hint(
                         SharedString::from("hint-page-6"),
                         t,
                         !self.settings.burn_in_shift_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("BurnInShift")]),
-                        self.target_row_desc(
-                            "BurnInShiftInterval",
+                        self.setting_row(
+                            Some("BurnInShiftInterval"),
                             t,
                             Some("\u{EC4A}"),
                             loc::t("BurnInShiftInterval"),
-                            loc::t("BurnInShiftHelp"),
+                            Some(loc::t("BurnInShiftHelp").into()),
                             self.setting_slider(
                                 "burn-in-interval",
                                 t,
@@ -1256,36 +1325,40 @@ impl SettingsView {
                                 },
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
                     )
                     .into_any_element(),
-                    self.target_row_desc(
-                        "OledAutoTrigger",
+                    self.setting_row(
+                        Some("OledAutoTrigger"),
                         t,
                         Some("\u{E81E}"),
                         loc::t("OledAutoTrigger"),
-                        loc::t("OledAutoTriggerHelp"),
+                        Some(loc::t("OledAutoTriggerHelp").into()),
                         self.bool_switch(
                             "sw-oled-auto-trigger",
                             t,
-                            self.settings.oled_auto_trigger_enabled,
-                            |s| &mut s.oled_auto_trigger_enabled,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.oled_auto_trigger_enabled,
+                                field: |s| &mut s.oled_auto_trigger_enabled,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                     disabled_hint(
                         SharedString::from("hint-page-7"),
                         t,
                         !self.settings.oled_auto_trigger_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("OledAutoTrigger")]),
-                        self.target_row_desc(
-                            "OledLowBatteryThreshold",
+                        self.setting_row(
+                            Some("OledLowBatteryThreshold"),
                             t,
                             Some("\u{E81E}"),
                             loc::t("OledLowBatteryThreshold"),
-                            loc::t("OledAutoTriggerHelp"),
+                            Some(loc::t("OledAutoTriggerHelp").into()),
                             self.enum_dropdown(
                                 "oled-low-battery-threshold",
                                 t,
@@ -1297,38 +1370,45 @@ impl SettingsView {
                                 },
                                 cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
                     )
                     .into_any_element(),
-                    self.target_row_desc(
-                        "OledAutoOnNightLight",
+                    self.setting_row(
+                        Some("OledAutoOnNightLight"),
                         t,
                         Some("\u{E706}"),
                         loc::t("OledAutoOnNightLight"),
-                        loc::t("OledAutoOnNightLightHelp"),
+                        Some(loc::t("OledAutoOnNightLightHelp").into()),
                         self.bool_switch(
                             "sw-oled-night-light",
                             t,
-                            self.settings.oled_auto_on_night_light,
-                            |s| &mut s.oled_auto_on_night_light,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.oled_auto_on_night_light,
+                                field: |s| &mut s.oled_auto_on_night_light,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row_desc(
-                        "AmbientMode",
+                    self.setting_row(
+                        Some("AmbientMode"),
                         t,
                         Some("\u{E81E}"),
                         loc::t("AmbientMode"),
-                        loc::t("AmbientModeHelp"),
+                        Some(loc::t("AmbientModeHelp").into()),
                         self.bool_switch(
                             "sw-ambient-mode",
                             t,
-                            self.settings.ambient_mode_enabled,
-                            |s| &mut s.ambient_mode_enabled,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.ambient_mode_enabled,
+                                field: |s| &mut s.ambient_mode_enabled,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                 ],
             )

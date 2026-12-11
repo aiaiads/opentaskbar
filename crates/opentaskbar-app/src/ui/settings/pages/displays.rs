@@ -934,13 +934,14 @@ impl SettingsView {
                 );
             }
 
-            selected_rows.push(self.target_row_desc(
-                "TargetDisplay",
+            selected_rows.push(self.setting_row(
+                Some("TargetDisplay"),
                 t,
                 Some("\u{E7F4}"),
                 loc::t("TargetDisplay"),
-                loc::t("TargetDisplayDescription"),
+                Some(loc::t("TargetDisplayDescription").into()),
                 target_controls,
+                SettingRowLayout::Inline,
             ));
 
             // Per-display dock size on top of the display's own scaling, with Reset to native.
@@ -992,13 +993,14 @@ impl SettingsView {
                     t,
                     !has_dock,
                     loc::t("DisabledReasonDockHidden"),
-                    self.target_row_desc(
-                        "DisplayDockScale",
+                    self.setting_row(
+                        Some("DisplayDockScale"),
                         t,
                         Some("\u{E8A3}"),
                         loc::t("DisplayDockScale"),
-                        loc::t("DisplayDockScaleDesc"),
+                        Some(loc::t("DisplayDockScaleDesc").into()),
                         scale_controls,
+                        SettingRowLayout::Inline,
                     ),
                     self.disabled_hint_state(),
                     cx,
@@ -1031,21 +1033,24 @@ impl SettingsView {
                     }),
                 ));
             }
-            island_toggle_controls = island_toggle_controls.child(ios_switch(
+            island_toggle_controls = island_toggle_controls.child(self.bool_switch(
                 "display-island-enabled",
                 t,
-                sel_island_active,
-                cx.listener(move |this, _, _, cx| {
-                    if !this.settings.dynamic_island_enable
-                        || this.settings.dynamic_island_follow_mouse()
-                    {
-                        return;
-                    }
-                    let next = !sel_island_active;
-                    this.settings
-                        .set_dynamic_island_display_enabled(&toggle_device, next);
-                    this.auto_save(cx);
-                }),
+                BoolSwitchBinding::Custom {
+                    checked: sel_island_active,
+                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                        if !this.settings.dynamic_island_enable
+                            || this.settings.dynamic_island_follow_mouse()
+                        {
+                            return;
+                        }
+                        let next = !sel_island_active;
+                        this.settings
+                            .set_dynamic_island_display_enabled(&toggle_device, next);
+                        this.auto_save(cx);
+                    }),
+                },
+                cx,
             ));
             selected_rows.push(
                 disabled_hint(
@@ -1070,13 +1075,14 @@ impl SettingsView {
                         .into_iter()
                         .flatten(),
                     ),
-                    self.target_row_desc(
-                        "DisplayIslandEnabled",
+                    self.setting_row(
+                        Some("DisplayIslandEnabled"),
                         t,
                         Some("\u{E8A1}"),
                         loc::t("DisplayIslandEnabled"),
-                        loc::t("DisplayIslandEnabledDesc"),
+                        Some(loc::t("DisplayIslandEnabledDesc").into()),
                         island_toggle_controls,
+                        SettingRowLayout::Inline,
                     ),
                     self.disabled_hint_state(),
                     cx,
@@ -1194,17 +1200,21 @@ impl SettingsView {
                         .into_iter()
                         .flatten(),
                     ),
-                    self.target_row_desc(
-                        "DynamicIslandHorizontalPosition",
+                    self.setting_row(
+                        Some("DynamicIslandHorizontalPosition"),
                         t,
                         Some("\u{E745}"),
                         loc::t("DynamicIslandHorizontalPosition"),
-                        if follow_mouse {
-                            loc::t("SettingDescDynamicIslandFollowMouse")
-                        } else {
-                            loc::t("DisplayIslandPositionDesc")
-                        },
+                        Some(
+                            if follow_mouse {
+                                loc::t("SettingDescDynamicIslandFollowMouse")
+                            } else {
+                                loc::t("DisplayIslandPositionDesc")
+                            }
+                            .into(),
+                        ),
                         pos_controls,
+                        SettingRowLayout::Inline,
                     ),
                     self.disabled_hint_state(),
                     cx,
@@ -1251,25 +1261,29 @@ impl SettingsView {
                         t,
                         single_monitor,
                         loc::t("DisabledReasonSingleDisplay"),
-                        self.target_row_desc(
-                            "AllMonitors",
+                        self.setting_row(
+                            Some("AllMonitors"),
                             t,
                             Some("\u{E7F4}"),
                             loc::t("AllMonitors"),
-                            loc::t("AllMonitorsDescription"),
-                            ios_switch(
+                            Some(loc::t("AllMonitorsDescription").into()),
+                            self.bool_switch(
                                 "sw-allmon",
                                 t,
-                                self.settings.show_on_all_monitors,
-                                cx.listener(move |this, _, _, cx| {
-                                    if single_monitor {
-                                        return;
-                                    }
-                                    this.settings.show_on_all_monitors =
-                                        !this.settings.show_on_all_monitors;
-                                    this.auto_save(cx);
-                                }),
+                                BoolSwitchBinding::Custom {
+                                    checked: self.settings.show_on_all_monitors,
+                                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                                        if single_monitor {
+                                            return;
+                                        }
+                                        this.settings.show_on_all_monitors =
+                                            !this.settings.show_on_all_monitors;
+                                        this.auto_save(cx);
+                                    }),
+                                },
+                                cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
@@ -1280,25 +1294,29 @@ impl SettingsView {
                         t,
                         !multi_dock_enabled,
                         loc::t_fmt("DisabledReasonEnableAbove", &[&loc::t("AllMonitors")]),
-                        self.target_row_desc(
-                            "MirrorMainDock",
+                        self.setting_row(
+                            Some("MirrorMainDock"),
                             t,
                             Some("\u{E7F4}"),
                             loc::t("MirrorMainDock"),
-                            loc::t("MirrorMainDockDescription"),
-                            ios_switch(
+                            Some(loc::t("MirrorMainDockDescription").into()),
+                            self.bool_switch(
                                 "sw-mirror-dock",
                                 t,
-                                self.settings.mirror_main_dock,
-                                cx.listener(move |this, _, _, cx| {
-                                    if !multi_dock_enabled {
-                                        return;
-                                    }
-                                    this.settings.mirror_main_dock =
-                                        !this.settings.mirror_main_dock;
-                                    this.auto_save(cx);
-                                }),
+                                BoolSwitchBinding::Custom {
+                                    checked: self.settings.mirror_main_dock,
+                                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                                        if !multi_dock_enabled {
+                                            return;
+                                        }
+                                        this.settings.mirror_main_dock =
+                                            !this.settings.mirror_main_dock;
+                                        this.auto_save(cx);
+                                    }),
+                                },
+                                cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
@@ -1326,13 +1344,14 @@ impl SettingsView {
                             .into_iter()
                             .flatten(),
                         ),
-                        self.target_row_desc(
-                            "SecondaryApps",
+                        self.setting_row(
+                            Some("SecondaryApps"),
                             t,
                             Some("\u{E7C4}"),
                             loc::t("SecondaryApps"),
-                            loc::t("SecondaryAppsDescription"),
+                            Some(loc::t("SecondaryAppsDescription").into()),
                             secondary_apps_dd,
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
@@ -1360,25 +1379,29 @@ impl SettingsView {
                             .into_iter()
                             .flatten(),
                         ),
-                        self.target_row_desc(
-                            "SecondaryWidgets",
+                        self.setting_row(
+                            Some("SecondaryWidgets"),
                             t,
                             Some("\u{E74C}"),
                             loc::t("SecondaryWidgets"),
-                            loc::t("SecondaryWidgetsDescription"),
-                            ios_switch(
+                            Some(loc::t("SecondaryWidgetsDescription").into()),
+                            self.bool_switch(
                                 "sw-secondary-widgets",
                                 t,
-                                self.settings.secondary_widgets,
-                                cx.listener(move |this, _, _, cx| {
-                                    if !secondary_controls_enabled {
-                                        return;
-                                    }
-                                    this.settings.secondary_widgets =
-                                        !this.settings.secondary_widgets;
-                                    this.auto_save(cx);
-                                }),
+                                BoolSwitchBinding::Custom {
+                                    checked: self.settings.secondary_widgets,
+                                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                                        if !secondary_controls_enabled {
+                                            return;
+                                        }
+                                        this.settings.secondary_widgets =
+                                            !this.settings.secondary_widgets;
+                                        this.auto_save(cx);
+                                    }),
+                                },
+                                cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,
@@ -1386,19 +1409,22 @@ impl SettingsView {
                     .into_any_element(),
                     // Moved from the Dock page: window-scope behavior belongs
                     // with the multi-display page.
-                    self.target_row_desc(
-                        "CurrentDesktopOnly",
+                    self.setting_row(
+                        Some("CurrentDesktopOnly"),
                         t,
                         Some("\u{E7C4}"),
                         loc::t("CurrentDesktopOnly"),
-                        loc::t("CurrentDesktopOnlyDescription"),
+                        Some(loc::t("CurrentDesktopOnlyDescription").into()),
                         self.bool_switch(
                             "sw-vdesk",
                             t,
-                            self.settings.current_desktop_only,
-                            |s| &mut s.current_desktop_only,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.current_desktop_only,
+                                field: |s| &mut s.current_desktop_only,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                 ],
@@ -1430,24 +1456,29 @@ impl SettingsView {
                             .into_iter()
                             .flatten(),
                         ),
-                        self.target_row(
-                            "DynamicIslandFollowMouse",
+                        self.setting_row(
+                            Some("DynamicIslandFollowMouse"),
                             t,
                             Some("\u{E962}"),
                             loc::t("DynamicIslandFollowMouse"),
-                            ios_switch(
+                            None,
+                            self.bool_switch(
                                 "di-follow-mouse",
                                 t,
-                                follow_mouse,
-                                cx.listener(move |this, _, _, cx| {
-                                    if !follow_mouse_enabled {
-                                        return;
-                                    }
-                                    let next = !this.settings.dynamic_island_follow_mouse();
-                                    this.settings.set_dynamic_island_follow_mouse(next);
-                                    this.auto_save(cx);
-                                }),
+                                BoolSwitchBinding::Custom {
+                                    checked: follow_mouse,
+                                    on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                                        if !follow_mouse_enabled {
+                                            return;
+                                        }
+                                        let next = !this.settings.dynamic_island_follow_mouse();
+                                        this.settings.set_dynamic_island_follow_mouse(next);
+                                        this.auto_save(cx);
+                                    }),
+                                },
+                                cx,
                             ),
+                            SettingRowLayout::Inline,
                         ),
                         self.disabled_hint_state(),
                         cx,

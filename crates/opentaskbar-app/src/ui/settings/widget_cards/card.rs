@@ -469,34 +469,37 @@ impl SettingsView {
             None
         };
 
-        let enable_switch = ios_switch(
+        let enable_switch = self.bool_switch(
             SharedString::from(format!("wsw-{wid}")),
             t,
-            enabled,
-            cx.listener(move |this, _, _, cx| {
-                let next = !this.settings.is_widget_enabled(wid);
-                if next && !widgets::registry::hardware_install_allowed(wid) {
-                    return;
-                }
-                if !next {
-                    this.settings.set_widget_enabled(wid, false);
-                    this.auto_save(cx);
-                    return;
-                }
-                // AI providers with a local CLI sign-in ask for consent
-                // first; declining leaves the widget off and asks again on
-                // the next activation attempt.
-                this.with_ai_local_consent(wid, cx, move |this, cx| {
-                    if this.settings.focus_mode && wid != "clock" && wid != "focus" {
-                        this.settings.focus_mode = false;
+            BoolSwitchBinding::Custom {
+                checked: enabled,
+                on_toggle: std::rc::Rc::new(move |this, _win, cx| {
+                    let next = !this.settings.is_widget_enabled(wid);
+                    if next && !widgets::registry::hardware_install_allowed(wid) {
+                        return;
                     }
-                    this.settings.set_widget_enabled(wid, true);
-                    this.auto_save(cx);
-                    if widget_has_card_drawer(wid) && this.expanded_widget != Some(wid) {
-                        this.toggle_widget_card(wid, cx);
+                    if !next {
+                        this.settings.set_widget_enabled(wid, false);
+                        this.auto_save(cx);
+                        return;
                     }
-                });
-            }),
+                    // AI providers with a local CLI sign-in ask for consent
+                    // first; declining leaves the widget off and asks again on
+                    // the next activation attempt.
+                    this.with_ai_local_consent(wid, cx, move |this, cx| {
+                        if this.settings.focus_mode && wid != "clock" && wid != "focus" {
+                            this.settings.focus_mode = false;
+                        }
+                        this.settings.set_widget_enabled(wid, true);
+                        this.auto_save(cx);
+                        if widget_has_card_drawer(wid) && this.expanded_widget != Some(wid) {
+                            this.toggle_widget_card(wid, cx);
+                        }
+                    });
+                }),
+            },
+            cx,
         );
 
         // Only render a live sample while its settings are open. The widget list stays compact.

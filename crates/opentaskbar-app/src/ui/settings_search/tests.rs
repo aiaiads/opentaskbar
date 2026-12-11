@@ -223,8 +223,9 @@ fn new_runtime_rows_are_searchable() {
 }
 
 /// Collects every row id the settings UI can render: literal
-/// `target_row`/`target_row_desc`/`mark_target` first arguments across the
-/// settings tree, the surface helpers' delegated ids, the Animations
+/// `setting_row(Some(..))` / `highlight_target` first arguments across the
+/// settings tree (plus the AI drawer's conditional `then_some` first-provider
+/// row ids), the surface helpers' delegated ids, the Animations
 /// event-card table and slider tuples, plus the dynamic developer/finance
 /// field keys and per-widget card anchors.
 fn rendered_row_ids() -> std::collections::HashSet<String> {
@@ -260,11 +261,26 @@ fn rendered_row_ids() -> std::collections::HashSet<String> {
         let id = rest.split('"').next()?;
         Some(id.to_owned())
     };
-    for marker in ["target_row(", "target_row_desc(", "mark_target("] {
-        for (offset, _) in src.match_indices(marker) {
-            if let Some(id) = first_quoted(&src[offset + marker.len()..]) {
-                ids.insert(id);
-            }
+    for (offset, _) in src.match_indices("highlight_target(") {
+        if let Some(id) = first_quoted(&src[offset + "highlight_target(".len()..]) {
+            ids.insert(id);
+        }
+    }
+    // Searchable rows pass `Some("RowId")` (or a conditional `then_some("RowId")`
+    // for the AI drawer's first-provider-only rows) as the first argument; the
+    // `Some(` may sit on the next line after `setting_row(` once formatted.
+    for (offset, _) in src.match_indices("setting_row(") {
+        let after = src[offset + "setting_row(".len()..].trim_start();
+        let Some(after) = after.strip_prefix("Some(") else {
+            continue;
+        };
+        if let Some(id) = first_quoted(after) {
+            ids.insert(id);
+        }
+    }
+    for (offset, _) in src.match_indices(".then_some(") {
+        if let Some(id) = first_quoted(&src[offset + ".then_some(".len()..]) {
+            ids.insert(id);
         }
     }
     for (marker, arg_index) in [("surface_row(", 3usize), ("surface_opacity_row(", 2usize)] {

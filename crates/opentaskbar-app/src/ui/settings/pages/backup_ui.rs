@@ -162,12 +162,14 @@ impl SettingsView {
         let mut rows: Vec<AnyElement> = vec![
             // Three archive buttons: stacked below the label so they wrap inside the card
             // instead of overlapping the row title or the next row.
-            setting_row_stack(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{EDE1}"),
                 loc::t("FullBackupArchive"),
-                loc::t("SettingDescFullBackupArchive"),
+                Some(loc::t("SettingDescFullBackupArchive").into()),
                 action_bar,
+                SettingRowLayout::Stack,
             )
             .into_any_element(),
             div()

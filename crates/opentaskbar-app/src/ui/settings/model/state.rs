@@ -1001,55 +1001,50 @@ impl SettingsView {
         self.search_selection = 0..0;
     }
 
-    /// Render a searchable setting row. The stable `id` is shared with the search catalog;
-    /// highlight and scroll anchor are attached only while this row is the active target.
-    pub(crate) fn target_row(
-        &self,
-        id: &'static str,
-        t: &UiTheme,
-        icon: Option<&'static str>,
-        title: impl Into<SharedString>,
-        control: impl IntoElement,
-    ) -> AnyElement {
-        if let Some(desc_key) = setting_description_key(id) {
-            return self.target_row_desc(id, t, icon, title, loc::t(desc_key), control);
-        }
-        let highlighted = self.highlight_row.as_deref() == Some(id);
-        let anchor = if highlighted {
-            self.scroll_anchor.clone()
-        } else {
-            None
-        };
-        setting_row_with_id(id, t, anchor, highlighted, icon, title, control).into_any_element()
-    }
-
+    /// The single setting-row entry point for every Settings page and widget card.
+    ///
+    /// `id` is the stable id shared with the search catalog: with `Some(id)` the row is a
+    /// search target (element id + scroll anchor, accent highlight while it is the active
+    /// target); `None` renders a plain row. `description` is always the caller's explicit
+    /// choice — `Some` wins as given, and only `None` together with `Some(id)` resolves the
+    /// catalog description for that id ([`setting_description_key`]) here, the single place
+    /// that knows this policy. The retired plain / described / targeted wrappers differed
+    /// only in these two arguments, so each migrated call site keeps its exact previous
+    /// description and highlight behavior.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn target_row_desc(
+    pub(crate) fn setting_row(
         &self,
-        id: &'static str,
+        id: Option<&'static str>,
         t: &UiTheme,
         icon: Option<&'static str>,
         title: impl Into<SharedString>,
-        description: impl Into<SharedString>,
+        description: Option<SharedString>,
         control: impl IntoElement,
+        layout: SettingRowLayout,
     ) -> AnyElement {
-        let highlighted = self.highlight_row.as_deref() == Some(id);
+        let description = match description {
+            Some(description) => Some(description),
+            None => id
+                .and_then(setting_description_key)
+                .map(|key| SharedString::from(loc::t(key))),
+        };
+        let highlighted = id.is_some_and(|id| self.highlight_row.as_deref() == Some(id));
         let anchor = if highlighted {
             self.scroll_anchor.clone()
         } else {
             None
         };
-        setting_row_with_id_desc(
-            id,
+        crate::ui::components::build_setting_row(
             t,
+            id.map(SharedString::from),
             anchor,
             highlighted,
             icon,
             title,
             description,
             control,
+            layout,
         )
-        .into_any_element()
     }
 }
 

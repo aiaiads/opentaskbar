@@ -263,51 +263,63 @@ impl SettingsView {
 
         // Auto/Fill sizes are computed by the dock, so their numeric steppers are hidden.
         let mut layout_rows = vec![
-            self.target_row(
-                "DockAlignment",
+            self.setting_row(
+                Some("DockAlignment"),
                 t,
                 Some("\u{E8E3}"),
                 loc::t("DockAlignment"),
+                None,
                 align_dd,
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "ContentAlignment",
+            self.setting_row(
+                Some("ContentAlignment"),
                 t,
                 Some("\u{E8E3}"),
                 loc::t("ContentAlignment"),
+                None,
                 content_align,
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "DockWidthMode",
+            self.setting_row(
+                Some("DockWidthMode"),
                 t,
                 Some(DOCK_WIDTH_GLYPH),
                 loc::t("DockWidthMode"),
+                None,
                 width_mode,
+                SettingRowLayout::Inline,
             ),
         ];
         if dock_width_has_value(self.settings.dock_width_mode) {
-            layout_rows.push(self.target_row(
-                "DockWidthValue",
+            layout_rows.push(self.setting_row(
+                Some("DockWidthValue"),
                 t,
                 Some(DOCK_WIDTH_GLYPH),
                 width_value_label,
+                None,
                 width_value,
+                SettingRowLayout::Inline,
             ));
         }
-        layout_rows.push(self.target_row(
-            "DockHeightMode",
+        layout_rows.push(self.setting_row(
+            Some("DockHeightMode"),
             t,
             Some(DOCK_HEIGHT_GLYPH),
             loc::t("DockHeightMode"),
+            None,
             height_mode,
+            SettingRowLayout::Inline,
         ));
         if dock_height_has_value(self.settings.dock_height_mode) {
-            layout_rows.push(self.target_row(
-                "DockHeightValue",
+            layout_rows.push(self.setting_row(
+                Some("DockHeightValue"),
                 t,
                 Some(DOCK_HEIGHT_GLYPH),
                 height_value_label,
+                None,
                 height_value,
+                SettingRowLayout::Inline,
             ));
         }
         // Top spacing only applies to side docks that are not in Fill height mode;
@@ -316,40 +328,55 @@ impl SettingsView {
             && self.settings.dock_height_mode != DockHeightMode::Fill
         {
             layout_rows.extend([
-                self.target_row(
-                    "DockTopGap",
+                self.setting_row(
+                    Some("DockTopGap"),
                     t,
                     Some(DOCK_GAP_GLYPH),
                     loc::t("DockTopGapUnit"),
+                    None,
                     top_gap_unit,
+                    SettingRowLayout::Inline,
                 ),
-                self.target_row(
-                    "DockTopGapValue",
+                self.setting_row(
+                    Some("DockTopGapValue"),
                     t,
                     Some(DOCK_GAP_GLYPH),
                     loc::t("DockTopGap"),
+                    None,
                     top_gap_value,
+                    SettingRowLayout::Inline,
                 ),
             ]);
         }
         layout_rows.extend([
-            self.target_row("DockSize", t, Some("\u{E9A6}"), loc::t("DockSize"), size_dd),
-            self.target_row(
-                "StartPlacement",
+            self.setting_row(
+                Some("DockSize"),
+                t,
+                Some("\u{E9A6}"),
+                loc::t("DockSize"),
+                None,
+                size_dd,
+                SettingRowLayout::Inline,
+            ),
+            self.setting_row(
+                Some("StartPlacement"),
                 t,
                 Some("\u{E7C5}"),
                 loc::t("StartButtonPlacement"),
+                None,
                 start_placement_dd,
+                SettingRowLayout::Inline,
             ),
         ]);
         // The widget-order slot only exists for an in-widgets start button: hiding the row
         // everywhere else removes a control that had no visible effect.
         if self.settings.start_placement == StartButtonPlacement::InWidgets {
-            layout_rows.push(self.target_row(
-                "StartWidgetIndex",
+            layout_rows.push(self.setting_row(
+                Some("StartWidgetIndex"),
                 t,
                 Some("\u{E9A6}"),
                 loc::t("StartWidgetIndex"),
+                None,
                 self.number_stepper(
                     "start-widget-index",
                     t,
@@ -360,14 +387,16 @@ impl SettingsView {
                     |s, v| s.start_widget_index = v,
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ));
         }
         layout_rows.extend([
-            self.target_row(
-                "DockScale",
+            self.setting_row(
+                Some("DockScale"),
                 t,
                 Some("\u{E8A3}"),
                 loc::t("DockScale"),
+                None,
                 self.setting_slider(
                     "sc",
                     t,
@@ -384,12 +413,14 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "DockIconScale",
+            self.setting_row(
+                Some("DockIconScale"),
                 t,
                 Some("\u{E8A3}"),
                 loc::t("DockIconScale"),
+                None,
                 self.setting_slider(
                     "isc",
                     t,
@@ -405,12 +436,14 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "DockBottomGap",
+            self.setting_row(
+                Some("DockBottomGap"),
                 t,
                 Some(DOCK_GAP_GLYPH),
                 loc::t("DockBottomGap"),
+                None,
                 self.setting_slider(
                     "gap",
                     t,
@@ -429,12 +462,14 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "DockContentEdgePad",
+            self.setting_row(
+                Some("DockContentEdgePad"),
                 t,
                 Some(DOCK_GAP_GLYPH),
                 loc::t("DockContentEdgePad"),
+                None,
                 self.setting_slider(
                     "edge-pad",
                     t,
@@ -458,12 +493,14 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
-            self.target_row(
-                "DockIconPadding",
+            self.setting_row(
+                Some("DockIconPadding"),
                 t,
                 Some("\u{E96E}"),
                 loc::t("DockIconPadding"),
+                None,
                 self.setting_slider(
                     "pad",
                     t,
@@ -484,12 +521,14 @@ impl SettingsView {
                     },
                     cx,
                 ),
+                SettingRowLayout::Inline,
             ),
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E72C}"),
                 width_label,
-                loc::t("SettingDescResetDockWidth"),
+                Some(loc::t("SettingDescResetDockWidth").into()),
                 button(
                     "btn-reset-width",
                     t,
@@ -500,6 +539,7 @@ impl SettingsView {
                         this.auto_save(cx);
                     }),
                 ),
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         ]);
@@ -510,52 +550,65 @@ impl SettingsView {
                 t,
                 loc::t("SectionBehavior"),
                 vec![
-                    self.target_row(
-                        "AutoHide",
+                    self.setting_row(
+                        Some("AutoHide"),
                         t,
                         Some("\u{ED1A}"),
                         loc::t("AutoHide"),
+                        None,
                         autohide_dd,
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row_desc(
-                        "PreviewsEnabled",
+                    self.setting_row(
+                        Some("PreviewsEnabled"),
                         t,
                         Some("\u{E7C4}"),
                         loc::t("PreviewsEnabled"),
-                        loc::t("SettingDescPreviewsEnabled"),
+                        Some(loc::t("SettingDescPreviewsEnabled").into()),
                         self.bool_switch(
                             "sw-previews",
                             t,
-                            self.settings.previews_enabled,
-                            |s| &mut s.previews_enabled,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.previews_enabled,
+                                field: |s| &mut s.previews_enabled,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "FocusMode",
+                    self.setting_row(
+                        Some("FocusMode"),
                         t,
                         Some("\u{E708}"),
                         loc::t("FocusMode"),
+                        None,
                         self.bool_switch(
                             "sw-focus",
                             t,
-                            self.settings.focus_mode,
-                            |s| &mut s.focus_mode,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.focus_mode,
+                                field: |s| &mut s.focus_mode,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "RevealDockOnWinKey",
+                    self.setting_row(
+                        Some("RevealDockOnWinKey"),
                         t,
                         Some("\u{E765}"),
                         loc::t("RevealDockOnWinKey"),
+                        None,
                         self.bool_switch(
                             "sw-winkey",
                             t,
-                            self.settings.reveal_dock_on_win_key,
-                            |s| &mut s.reveal_dock_on_win_key,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.reveal_dock_on_win_key,
+                                field: |s| &mut s.reveal_dock_on_win_key,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                 ],
             )
@@ -564,105 +617,133 @@ impl SettingsView {
                 t,
                 loc::t("SectionInteractions"),
                 vec![
-                    self.target_row(
-                        "ShowStartButton",
+                    self.setting_row(
+                        Some("ShowStartButton"),
                         t,
                         Some("\u{E8A9}"),
                         loc::t("ShowStartButton"),
+                        None,
                         self.bool_switch(
                             "sw-start-btn",
                             t,
-                            self.settings.show_start_button,
-                            |s| &mut s.show_start_button,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_start_button,
+                                field: |s| &mut s.show_start_button,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "ShowSearchButton",
+                    self.setting_row(
+                        Some("ShowSearchButton"),
                         t,
                         Some("\u{E721}"),
                         loc::t("ShowSearchButton"),
+                        None,
                         self.bool_switch(
                             "sw-search-btn",
                             t,
-                            self.settings.show_search_button,
-                            |s| &mut s.show_search_button,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_search_button,
+                                field: |s| &mut s.show_search_button,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "ShowTaskViewButton",
+                    self.setting_row(
+                        Some("ShowTaskViewButton"),
                         t,
                         Some("\u{E7C4}"),
                         loc::t("ShowTaskViewButton"),
+                        None,
                         self.bool_switch(
                             "sw-taskview-btn",
                             t,
-                            self.settings.show_task_view_button,
-                            |s| &mut s.show_task_view_button,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_task_view_button,
+                                field: |s| &mut s.show_task_view_button,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "TrayApps",
+                    self.setting_row(
+                        Some("TrayApps"),
                         t,
                         Some("\u{E70E}"),
                         loc::t("TrayApps"),
+                        None,
                         self.bool_switch(
                             "sw-tray",
                             t,
-                            self.settings.show_tray_button,
-                            |s| &mut s.show_tray_button,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_tray_button,
+                                field: |s| &mut s.show_tray_button,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                     // Pinned background apps: icons beside the tray button (OFF)
                     // or only at the top of the tray flyout (ON).
-                    self.target_row_desc(
-                        "TrayPinsInFlyoutOnly",
+                    self.setting_row(
+                        Some("TrayPinsInFlyoutOnly"),
                         t,
                         Some("\u{E718}"),
                         loc::t("TrayPinsInFlyoutOnly"),
-                        loc::t("SettingDescTrayPinsInFlyoutOnly"),
-                        self.extra_bool_switch(
+                        Some(loc::t("SettingDescTrayPinsInFlyoutOnly").into()),
+                        self.bool_switch(
                             "sw-tray-pins-flyout-only",
                             t,
-                            "TrayPinsInFlyoutOnly",
-                            false,
+                            BoolSwitchBinding::Extra {
+                                key: "TrayPinsInFlyoutOnly".into(),
+                                default: false,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "RecycleBin",
+                    self.setting_row(
+                        Some("RecycleBin"),
                         t,
                         Some("\u{E74D}"),
                         loc::t("RecycleBin"),
+                        None,
                         self.bool_switch(
                             "sw-bin",
                             t,
-                            self.settings.show_recycle_bin,
-                            |s| &mut s.show_recycle_bin,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_recycle_bin,
+                                field: |s| &mut s.show_recycle_bin,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "WidgetShowDesktop",
+                    self.setting_row(
+                        Some("WidgetShowDesktop"),
                         t,
                         Some("\u{E7F8}"),
                         loc::t("WidgetShowDesktop"),
+                        None,
                         self.bool_switch(
                             "sw-sd",
                             t,
-                            self.settings.show_desktop_button,
-                            |s| &mut s.show_desktop_button,
+                            BoolSwitchBinding::Field {
+                                checked: self.settings.show_desktop_button,
+                                field: |s| &mut s.show_desktop_button,
+                            },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
-                    self.target_row(
-                        "MiddleClickAction",
+                    self.setting_row(
+                        Some("MiddleClickAction"),
                         t,
                         Some("\u{E962}"),
                         loc::t("MiddleClickAction"),
+                        None,
                         self.enum_dropdown(
                             "dock-mclick",
                             t,
@@ -678,6 +759,7 @@ impl SettingsView {
                             },
                             cx,
                         ),
+                        SettingRowLayout::Inline,
                     ),
                 ],
             )

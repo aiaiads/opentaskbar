@@ -2,7 +2,6 @@
 #![allow(clippy::let_underscore_must_use, clippy::let_underscore_untyped)]
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::map_unwrap_or)]
-use crate::ui::components::setting_row;
 use crate::ui::settings::*;
 
 fn ai_auth_probe_or_probe(
@@ -263,28 +262,29 @@ impl SettingsView {
         let is_first_provider = widgets::telemetry::AI_PROVIDERS
             .first()
             .is_some_and(|first| first.id == wid);
+        let account_row_id = is_first_provider.then_some("SettingDescAiUsageAccount");
         let account_row = if identity_text.is_empty() {
-            setting_row(
+            self.setting_row(
+                account_row_id,
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
+                None,
                 status_controls,
+                SettingRowLayout::Inline,
             )
         } else {
-            setting_row_desc(
+            self.setting_row(
+                account_row_id,
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
-                identity_text,
+                Some(identity_text.into()),
                 status_controls,
+                SettingRowLayout::Inline,
             )
         };
-        rows.push(if is_first_provider {
-            self.mark_target("SettingDescAiUsageAccount", t, account_row)
-                .into_any_element()
-        } else {
-            account_row.into_any_element()
-        });
+        rows.push(account_row);
 
         if let Some((ok, msg)) = self.ai_test_status.get(wid) {
             rows.push(
@@ -366,25 +366,27 @@ impl SettingsView {
             let show_transient_status = self.ai_status == loc::t("AiUsageCursorWaiting")
                 || self.ai_status == loc::t("AiUsageCursorSignInTimedOut");
             let cursor_row = if show_transient_status {
-                setting_row_desc(
+                self.setting_row(
+                    Some("SettingDescAiUsageCursorAccount"),
                     t,
                     Some("\u{E77B}"),
                     loc::t("AiUsageCursorAccountLabel"),
-                    self.ai_status.clone(),
+                    Some(self.ai_status.clone().into()),
                     cursor_button,
+                    SettingRowLayout::Inline,
                 )
             } else {
-                setting_row(
+                self.setting_row(
+                    Some("SettingDescAiUsageCursorAccount"),
                     t,
                     Some("\u{E77B}"),
                     loc::t("AiUsageCursorAccountLabel"),
+                    None,
                     cursor_button,
+                    SettingRowLayout::Inline,
                 )
             };
-            rows.push(
-                self.mark_target("SettingDescAiUsageCursorAccount", t, cursor_row)
-                    .into_any_element(),
-            );
+            rows.push(cursor_row);
         } else if matches!(
             wid,
             "aiusage_claude" | "aiusage_codex" | "aiusage_copilot" | "aiusage_opencode"
@@ -438,11 +440,14 @@ impl SettingsView {
                     .into_any_element()
             };
             rows.push(
-                setting_row(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E756}"),
                     loc::t("AiUsageCliSignInLabel"),
+                    None,
                     cli_control,
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             );
@@ -539,39 +544,45 @@ impl SettingsView {
                     }),
                 ));
 
+            let api_key_row_id = is_first_provider.then_some("AiUsageApiKeyPlaceholder");
             let api_key_row = if let Some(warning) = format_warning {
-                setting_row_desc(
+                self.setting_row(
+                    api_key_row_id,
                     t,
                     Some("\u{E8D7}"),
                     loc::t("AiUsageApiKeyLabel"),
-                    warning,
+                    Some(warning.into()),
                     key_controls,
+                    SettingRowLayout::Inline,
                 )
             } else if probe.env_override && !probe.env_var_hint.is_empty() {
-                setting_row_desc(
+                self.setting_row(
+                    api_key_row_id,
                     t,
                     Some("\u{E8D7}"),
                     loc::t("AiUsageApiKeyLabel"),
-                    loc::t_fmt(
-                        "AiUsageEnvActiveWithVariable",
-                        &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
+                    Some(
+                        loc::t_fmt(
+                            "AiUsageEnvActiveWithVariable",
+                            &[&loc::t("AiUsageEnvActive"), probe.env_var_hint],
+                        )
+                        .into(),
                     ),
                     key_controls,
+                    SettingRowLayout::Inline,
                 )
             } else {
-                setting_row(
+                self.setting_row(
+                    api_key_row_id,
                     t,
                     Some("\u{E8D7}"),
                     loc::t("AiUsageApiKeyLabel"),
+                    None,
                     key_controls,
+                    SettingRowLayout::Inline,
                 )
             };
-            rows.push(if is_first_provider {
-                self.mark_target("AiUsageApiKeyPlaceholder", t, api_key_row)
-                    .into_any_element()
-            } else {
-                api_key_row.into_any_element()
-            });
+            rows.push(api_key_row);
         }
 
         rows
@@ -618,11 +629,14 @@ impl SettingsView {
             }),
         ));
         rows.push(
-            setting_row(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageAccountLabel"),
+                None,
                 drawer_controls,
+                SettingRowLayout::Inline,
             )
             .into_any_element(),
         );
@@ -675,20 +689,24 @@ impl SettingsView {
             cx,
         );
         rows.push(if wid == "aiusage_claude" {
-            self.target_row(
-                "AiUsageRingLabel",
+            self.setting_row(
+                Some("AiUsageRingLabel"),
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageRingLabel"),
+                None,
                 ring_dropdown,
+                SettingRowLayout::Inline,
             )
         } else {
-            setting_row_desc(
+            self.setting_row(
+                None,
                 t,
                 Some("\u{E99A}"),
                 loc::t("AiUsageRingLabel"),
-                loc::t("SettingDescAiUsageRing"),
+                Some(loc::t("SettingDescAiUsageRing").into()),
                 ring_dropdown,
+                SettingRowLayout::Inline,
             )
             .into_any_element()
         });
@@ -719,12 +737,14 @@ impl SettingsView {
                 cx,
             );
             rows.push(
-                setting_row_desc(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E9D9}"),
                     loc::t("AiUsageShowPercent"),
-                    loc::t("SettingDescAiUsageShowPercent"),
+                    Some(loc::t("SettingDescAiUsageShowPercent").into()),
                     percent_dropdown,
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             );
@@ -760,12 +780,19 @@ impl SettingsView {
                 };
                 let key = widgets::telemetry::provider_setting_key(key, wid);
                 rows.push(
-                    setting_row_desc(
+                    self.setting_row(
+                        None,
                         t,
                         Some(glyph),
                         loc::t(label),
-                        loc::t(desc),
-                        self.extra_bool_switch_checked(id, t, key, checked, cx),
+                        Some(loc::t(desc).into()),
+                        self.bool_switch(
+                            id,
+                            t,
+                            BoolSwitchBinding::ExtraChecked { key, checked },
+                            cx,
+                        ),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                 );
@@ -773,18 +800,22 @@ impl SettingsView {
         }
         if wid == "aiusage_claude" {
             rows.push(
-                setting_row_desc(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E8A7}"),
                     loc::t("AiUsageOpenClaude"),
-                    loc::t("SettingDescAiUsageOpenClaude"),
-                    self.extra_bool_switch(
+                    Some(loc::t("SettingDescAiUsageOpenClaude").into()),
+                    self.bool_switch(
                         "sw-ai-open-claude",
                         t,
-                        widgets::telemetry::AI_CLAUDE_OPEN_APP_SETTING,
-                        false,
+                        BoolSwitchBinding::Extra {
+                            key: widgets::telemetry::AI_CLAUDE_OPEN_APP_SETTING.into(),
+                            default: false,
+                        },
                         cx,
                     ),
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             );

@@ -92,7 +92,7 @@ impl SettingsView {
     ) -> AnyElement {
         let mut body: Vec<AnyElement> = Vec::new();
         body.push(
-            self.mark_target(
+            self.highlight_target(
                 "ThemeStudio",
                 t,
                 div()
@@ -505,7 +505,7 @@ impl SettingsView {
         let show_advanced = self.advanced_tokens_open || force_open;
 
         body.push(
-            self.mark_target(
+            self.highlight_target(
                 "ThemeTokens",
                 t,
                 div()
@@ -647,31 +647,37 @@ impl SettingsView {
                 .child(icon_glyph("\u{E790}", 12.0, t.text_secondary));
 
             body.push(
-                setting_row_desc(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E790}"),
                     loc::t("ThemeTokenCategory"),
-                    loc::t("SettingDescThemeTokenCategory"),
+                    Some(loc::t("SettingDescThemeTokenCategory").into()),
                     self.make_dropdown("token-cat", t, cat_opts, cx),
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             );
             body.push(
-                setting_row_desc(
+                self.setting_row(
+                    None,
                     t,
                     Some("\u{E790}"),
                     loc::t("ThemeTokenName"),
-                    loc::t("SettingDescThemeTokenName"),
+                    Some(loc::t("SettingDescThemeTokenName").into()),
                     self.make_dropdown("token-key", t, token_opts, cx),
+                    SettingRowLayout::Inline,
                 )
                 .into_any_element(),
             );
-            body.push(self.target_row(
-                "ThemeBrushPicker",
+            body.push(self.setting_row(
+                Some("ThemeBrushPicker"),
                 t,
                 Some("\u{E790}"),
                 loc::t("ThemeBrushPicker"),
+                None,
                 brush_trigger,
+                SettingRowLayout::Inline,
             ));
 
             let mut saved: Vec<(String, String)> = tokens_map
@@ -690,11 +696,12 @@ impl SettingsView {
                 let remove_key = name.clone();
                 let edit_key = name.clone();
                 body.push(
-                    setting_row_desc(
+                    self.setting_row(
+                        None,
                         t,
                         Some("\u{E790}"),
                         name.clone(),
-                        loc::t("SettingDescThemeCustomEntry"),
+                        Some(loc::t("SettingDescThemeCustomEntry").into()),
                         div()
                             .flex()
                             .items_center()
@@ -742,6 +749,7 @@ impl SettingsView {
                                     this.auto_save(cx);
                                 }),
                             )),
+                        SettingRowLayout::Inline,
                     )
                     .into_any_element(),
                 );
