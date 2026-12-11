@@ -2468,78 +2468,716 @@ impl DcompEngine {
                 return Ok(());
             }
 
-            draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
-            draw_text(
-                &r.spec.headline,
-                &fmt_headline,
-                local(layout.headline),
-                &p_brush,
-            );
-            draw_text(&r.spec.subtitle, &fmt_sub, local(layout.subtitle), &s_brush);
+            if let Some(dev) = r.spec.dev.as_ref() {
+                use crate::widgets::{IslandDevBadgeTone, IslandDevBody, IslandDevIcon};
 
-            let track = dc.CreateSolidColorBrush(
-                &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.10 }),
-                None,
-            )?;
-            for (row, rect) in r.spec.rows.iter().zip(layout.rows.iter()) {
-                let rc = local(*rect);
-                let text_bottom = if row.progress.is_some() {
-                    rc.bottom - 7.0
+                let inner_l = 16.0_f32;
+                let inner_r = (panel_w - 16.0).max(inner_l + 40.0);
+                let inner_w = inner_r - inner_l;
+                let inner_t = 12.0_f32;
+                let content_b = layout
+                    .buttons
+                    .first()
+                    .map_or((panel_h - 12.0).max(inner_t + 32.0), |btn| {
+                        (btn.1 - pt - 12.0).max(inner_t + 32.0)
+                    });
+                let divider_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.10 } else { 0.08 }),
+                    None,
+                )?;
+                let ok_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(pal.success.0, pal.success.1, pal.success.2, 0.96),
+                    None,
+                )?;
+                let fmt_dev_title =
+                    self.cached_text_format(design::fonts::scaled_size(13.0), true, 1)?;
+                let fmt_dev_meta =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), false, 2)?;
+                let fmt_dev_meta_b =
+                    self.cached_text_format(design::fonts::scaled_size(11.0), true, 2)?;
+                let fmt_dev_item =
+                    self.cached_text_format(design::fonts::scaled_size(12.0), false, 1)?;
+                let fmt_dev_badge =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), true, 0)?;
+                let fmt_dev_val =
+                    self.cached_text_format(design::fonts::scaled_size(15.0), true, 1)?;
+                let fmt_dev_val_c =
+                    self.cached_text_format(design::fonts::scaled_size(14.0), true, 0)?;
+                let fmt_dev_key =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), false, 1)?;
+                let fmt_dev_key_c =
+                    self.cached_text_format(design::fonts::scaled_size(10.0), false, 0)?;
+                let fmt_stars_total =
+                    self.cached_text_format(design::fonts::scaled_size(18.0), true, 1)?;
+
+                if let IslandDevBody::StarsChart {
+                    total_stars,
+                    delta_text,
+                    delta_positive,
+                    points,
+                } = &dev.body
+                {
+                        let star_rgb = if r.is_dark {
+                            (0xff_u8, 0xd6_u8, 0x0a_u8)
+                        } else {
+                            (0xf5_u8, 0xb4_u8, 0x00_u8)
+                        };
+                        let hdr_h = 24.0_f32;
+                        let hdr_cy = inner_t + hdr_h * 0.5;
+                        let _ = design::brand_paths::draw_path_data_logo(
+                            &self.d2d_factory,
+                            dc,
+                            design::brand_paths::GITHUB_STAR_PATH,
+                            D2D_RECT_F {
+                                left: inner_l,
+                                top: hdr_cy - 8.0,
+                                right: inner_l + 16.0,
+                                bottom: hdr_cy + 8.0,
+                            },
+                            star_rgb,
+                            0.98,
+                        );
+                        let count_l = inner_l + 24.0;
+                        let count_r = (count_l + 84.0).min(inner_r);
+                        draw_text(
+                            total_stars,
+                            &fmt_stars_total,
+                            D2D_RECT_F {
+                                left: count_l,
+                                top: inner_t,
+                                right: count_r,
+                                bottom: inner_t + hdr_h,
+                            },
+                            &p_brush,
+                        );
+                        if let Some(delta) = delta_text.as_deref().filter(|s| !s.is_empty()) {
+                            let delta_brush = if *delta_positive { &ok_brush } else { &s_brush };
+                            draw_text(
+                                delta,
+                                &fmt_dev_title,
+                                D2D_RECT_F {
+                                    left: (count_r + 4.0).min(inner_r),
+                                    top: inner_t + 3.0,
+                                    right: (inner_r - 56.0).max(count_r + 4.0),
+                                    bottom: inner_t + hdr_h,
+                                },
+                                delta_brush,
+                            );
+                        }
+                        if !dev.meta.is_empty() {
+                            draw_text(
+                                &dev.meta,
+                                &fmt_dev_meta,
+                                D2D_RECT_F {
+                                    left: (inner_r - 80.0).max(count_l),
+                                    top: inner_t + 4.0,
+                                    right: inner_r,
+                                    bottom: inner_t + hdr_h,
+                                },
+                                &s_brush,
+                            );
+                        }
+                        let sep_y = inner_t + hdr_h + 8.0;
+                        dc.DrawLine(
+                            Vector2 { X: inner_l, Y: sep_y },
+                            Vector2 { X: inner_r, Y: sep_y },
+                            &divider_brush,
+                            1.0,
+                            None,
+                        );
+                        // Entire bottom half dedicated to the star-growth area/line chart.
+                        let chart_t = sep_y + 8.0;
+                        let chart_b = content_b;
+                        let chart_h = (chart_b - chart_t).max(24.0);
+                        for step in [0.25_f32, 0.50, 0.75] {
+                            let gy = chart_t + chart_h * step;
+                            dc.DrawLine(
+                                Vector2 { X: inner_l, Y: gy },
+                                Vector2 { X: inner_r, Y: gy },
+                                &divider_brush,
+                                1.0,
+                                None,
+                            );
+                        }
+                        if !points.is_empty() {
+                            let pad_y = 6.0_f32;
+                            let span_h = (chart_h - pad_y * 2.0).max(8.0);
+                            let pts: Vec<Vector2> = if points.len() >= 2 {
+                                let last_i = (points.len() - 1) as f32;
+                                points
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, &v)| Vector2 {
+                                        X: inner_l + (i as f32 / last_i) * inner_w,
+                                        Y: (chart_b - pad_y) - v.clamp(0.0, 1.0) * span_h,
+                                    })
+                                    .collect()
+                            } else {
+                                let y = (chart_b - pad_y) - points[0].clamp(0.0, 1.0) * span_h;
+                                vec![
+                                    Vector2 { X: inner_l, Y: y },
+                                    Vector2 { X: inner_r, Y: y },
+                                ]
+                            };
+                            let build_chart = |closed: bool| -> Result<ID2D1PathGeometry> {
+                                let path = self.d2d_factory.CreatePathGeometry()?;
+                                let sink = path.Open()?;
+                                sink.BeginFigure(
+                                    pts[0],
+                                    if closed {
+                                        windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_BEGIN_FILLED
+                                    } else {
+                                        D2D1_FIGURE_BEGIN_HOLLOW
+                                    },
+                                );
+                                for pt_next in pts.iter().skip(1) {
+                                    sink.AddLine(*pt_next);
+                                }
+                                if closed {
+                                    let tip = pts.last().copied().unwrap_or(pts[0]);
+                                    sink.AddLine(Vector2 {
+                                        X: tip.X,
+                                        Y: chart_b,
+                                    });
+                                    sink.AddLine(Vector2 {
+                                        X: pts[0].X,
+                                        Y: chart_b,
+                                    });
+                                    sink.EndFigure(
+                                        windows::Win32::Graphics::Direct2D::Common::D2D1_FIGURE_END_CLOSED,
+                                    );
+                                } else {
+                                    sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                                }
+                                sink.Close()?;
+                                Ok(path.into())
+                            };
+                            if let Ok(area_path) = build_chart(true)
+                                && let Ok(area_brush) = linear_grad_brush(
+                                    dc,
+                                    (inner_l, chart_t),
+                                    (inner_l, chart_b),
+                                    &[
+                                        (0.0, color_rgba(star_rgb.0, star_rgb.1, star_rgb.2, 0.20)),
+                                        (1.0, color_rgba(star_rgb.0, star_rgb.1, star_rgb.2, 0.0)),
+                                    ],
+                                )
+                            {
+                                dc.FillGeometry(&area_path, &area_brush, None);
+                            }
+                            if let Ok(line_path) = build_chart(false)
+                                && let Ok(line_brush) = dc.CreateSolidColorBrush(
+                                    &color_rgba(star_rgb.0, star_rgb.1, star_rgb.2, 0.98),
+                                    None,
+                                )
+                            {
+                                dc.DrawGeometry(&line_path, &line_brush, 2.0, None);
+                                if let Some(&tip) = pts.last() {
+                                    dc.FillEllipse(
+                                        &D2D1_ELLIPSE {
+                                            point: tip,
+                                            radiusX: 3.0,
+                                            radiusY: 3.0,
+                                        },
+                                        &line_brush,
+                                    );
+                                }
+                            }
+                    }
                 } else {
-                    rc.bottom
-                };
+                    // Standard 8/12/16px card header: 16px vector mark + 13pt title + right meta.
+                        let hdr_h = 20.0_f32;
+                        let hdr_cy = inner_t + hdr_h * 0.5;
+                        let icon_rgb = if dev.icon == IslandDevIcon::LeetCode {
+                            if r.is_dark {
+                                (0xff_u8, 0x9f_u8, 0x0a_u8)
+                            } else {
+                                (0xff_u8, 0x95_u8, 0x00_u8)
+                            }
+                        } else {
+                            pal.text_primary
+                        };
+                        let _ = design::brand_paths::draw_path_data_logo(
+                            &self.d2d_factory,
+                            dc,
+                            crate::dock::dcomp::island_dev_icon_path(dev.icon),
+                            D2D_RECT_F {
+                                left: inner_l,
+                                top: hdr_cy - 8.0,
+                                right: inner_l + 16.0,
+                                bottom: hdr_cy + 8.0,
+                            },
+                            icon_rgb,
+                            0.94,
+                        );
+                        let meta_w = if dev.meta.is_empty() { 0.0 } else { 140.0 };
+                        draw_text(
+                            &dev.title,
+                            &fmt_dev_title,
+                            D2D_RECT_F {
+                                left: inner_l + 24.0,
+                                top: inner_t,
+                                right: (inner_r - meta_w).max(inner_l + 60.0),
+                                bottom: inner_t + hdr_h,
+                            },
+                            &p_brush,
+                        );
+                        if !dev.meta.is_empty() {
+                            let (m_fmt, m_brush) = if dev.meta_positive {
+                                (&fmt_dev_meta_b, &ok_brush)
+                            } else {
+                                (&fmt_dev_meta, &s_brush)
+                            };
+                            draw_text(
+                                &dev.meta,
+                                m_fmt,
+                                D2D_RECT_F {
+                                    left: (inner_r - 160.0).max(inner_l + 24.0),
+                                    top: inner_t + 2.0,
+                                    right: inner_r,
+                                    bottom: inner_t + hdr_h,
+                                },
+                                m_brush,
+                            );
+                        }
+                        let body_t = inner_t + hdr_h + 12.0;
+                        let body_h = (content_b - body_t).max(20.0);
+
+                        match &dev.body {
+                            IslandDevBody::GitHubList {
+                                items,
+                                empty_message,
+                            } => {
+                                if items.is_empty() {
+                                    if let Some(msg) = empty_message {
+                                        draw_text(
+                                            msg,
+                                            &fmt_dev_item,
+                                            D2D_RECT_F {
+                                                left: inner_l,
+                                                top: body_t + 8.0,
+                                                right: inner_r,
+                                                bottom: content_b,
+                                            },
+                                            &s_brush,
+                                        );
+                                    }
+                                } else {
+                                    let count = items.len().min(4);
+                                    let row_h = (body_h / count as f32).clamp(22.0, 30.0);
+                                    let badge_bg = dc.CreateSolidColorBrush(
+                                        &color_rgba(
+                                            ink.0,
+                                            ink.1,
+                                            ink.2,
+                                            if r.is_dark { 0.08 } else { 0.06 },
+                                        ),
+                                        None,
+                                    )?;
+                                    for (i, item) in items.iter().take(count).enumerate() {
+                                        let rt = body_t + i as f32 * row_h;
+                                        let rb = (rt + row_h).min(content_b);
+                                        let rcy = (rt + rb) * 0.5;
+                                        if i > 0 {
+                                            dc.DrawLine(
+                                                Vector2 { X: inner_l, Y: rt },
+                                                Vector2 { X: inner_r, Y: rt },
+                                                &divider_brush,
+                                                1.0,
+                                                None,
+                                            );
+                                        }
+                                        let glyph_path = if item.is_pr {
+                                            design::brand_paths::GITHUB_PR_PATH
+                                        } else {
+                                            design::brand_paths::GITHUB_ISSUE_PATH
+                                        };
+                                        let glyph_rgb = match item.tone {
+                                            IslandDevBadgeTone::Open => pal.success,
+                                            IslandDevBadgeTone::Merged => (0xaf_u8, 0x52_u8, 0xde_u8),
+                                            IslandDevBadgeTone::Closed => pal.danger,
+                                            IslandDevBadgeTone::Neutral => pal.text_secondary,
+                                        };
+                                        let _ = design::brand_paths::draw_path_data_logo(
+                                            &self.d2d_factory,
+                                            dc,
+                                            glyph_path,
+                                            D2D_RECT_F {
+                                                left: inner_l,
+                                                top: rcy - 7.0,
+                                                right: inner_l + 14.0,
+                                                bottom: rcy + 7.0,
+                                            },
+                                            glyph_rgb,
+                                            0.96,
+                                        );
+                                        let badge_w = if item.badge.is_empty() { 0.0 } else { 44.0 };
+                                        let num_w = 42.0_f32;
+                                        let title_r =
+                                            (inner_r - badge_w - num_w - 12.0).max(inner_l + 60.0);
+                                        draw_text(
+                                            &item.title,
+                                            &fmt_dev_item,
+                                            D2D_RECT_F {
+                                                left: inner_l + 22.0,
+                                                top: rt + 3.0,
+                                                right: title_r,
+                                                bottom: rb,
+                                            },
+                                            &p_brush,
+                                        );
+                                        draw_text(
+                                            &item.number,
+                                            &fmt_dev_meta,
+                                            D2D_RECT_F {
+                                                left: title_r + 4.0,
+                                                top: rt + 4.0,
+                                                right: (inner_r - badge_w - 6.0).max(title_r + 8.0),
+                                                bottom: rb,
+                                            },
+                                            &s_brush,
+                                        );
+                                        if !item.badge.is_empty() {
+                                            let brc = D2D_RECT_F {
+                                                left: inner_r - badge_w,
+                                                top: rcy - 8.5,
+                                                right: inner_r,
+                                                bottom: rcy + 8.5,
+                                            };
+                                            dc.FillRoundedRectangle(&rounded(brc, 8.5), &badge_bg);
+                                            draw_text(
+                                                &item.badge,
+                                                &fmt_dev_badge,
+                                                brc,
+                                                &s_brush,
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            IslandDevBody::Heatmap {
+                                cells,
+                                less_label,
+                                more_label,
+                            } => {
+                                const ROWS: usize = 7;
+                                let cols = (cells.len() / ROWS).max(1);
+                                let gap = 2.0_f32;
+                                let legend_h = 16.0_f32;
+                                let avail_h = (body_h - legend_h - 8.0).max(28.0);
+                                let cell_sz = ((inner_w - gap * (cols as f32 - 1.0)) / cols as f32)
+                                    .min((avail_h - gap * (ROWS as f32 - 1.0)) / ROWS as f32)
+                                    .clamp(5.0, 11.0);
+                                let palette = design::HeatmapPalette::GitHubGreen;
+                                let mut brushes = Vec::with_capacity(5);
+                                for level in 0..=4u8 {
+                                    let (rgb, alpha) = palette.level_rgba(level, r.is_dark);
+                                    brushes.push(dc.CreateSolidColorBrush(
+                                        &color_rgba(rgb.0, rgb.1, rgb.2, alpha),
+                                        None,
+                                    )?);
+                                }
+                                for col in 0..cols {
+                                    for row in 0..ROWS {
+                                        let idx = col * ROWS + row;
+                                        let level =
+                                            usize::from(cells.get(idx).copied().unwrap_or(0).min(4));
+                                        let x = inner_l + col as f32 * (cell_sz + gap);
+                                        let y = body_t + row as f32 * (cell_sz + gap);
+                                        dc.FillRoundedRectangle(
+                                            &rounded(
+                                                D2D_RECT_F {
+                                                    left: x,
+                                                    top: y,
+                                                    right: x + cell_sz,
+                                                    bottom: y + cell_sz,
+                                                },
+                                                2.0,
+                                            ),
+                                            &brushes[level],
+                                        );
+                                    }
+                                }
+                                // Clean Az / 5 swatches / Çok legend directly below the heatmap.
+                                let grid_h = cell_sz * ROWS as f32 + gap * (ROWS as f32 - 1.0);
+                                let ly = (body_t + grid_h + 8.0).min(content_b - 12.0);
+                                draw_text(
+                                    less_label,
+                                    &fmt_dev_key,
+                                    D2D_RECT_F {
+                                        left: inner_l,
+                                        top: ly - 1.0,
+                                        right: inner_l + 28.0,
+                                        bottom: ly + 12.0,
+                                    },
+                                    &s_brush,
+                                );
+                                let sw_x = inner_l + 26.0;
+                                for (lvl, brush) in brushes.iter().enumerate() {
+                                    let sx = sw_x + lvl as f32 * 11.0;
+                                    dc.FillRoundedRectangle(
+                                        &rounded(
+                                            D2D_RECT_F {
+                                                left: sx,
+                                                top: ly + 1.0,
+                                                right: sx + 9.0,
+                                                bottom: ly + 10.0,
+                                            },
+                                            2.0,
+                                        ),
+                                        brush,
+                                    );
+                                }
+                                draw_text(
+                                    more_label,
+                                    &fmt_dev_key,
+                                    D2D_RECT_F {
+                                        left: sw_x + 5.0 * 11.0 + 4.0,
+                                        top: ly - 1.0,
+                                        right: inner_r,
+                                        bottom: ly + 12.0,
+                                    },
+                                    &s_brush,
+                                );
+                            }
+                            IslandDevBody::StatGrid {
+                                columns,
+                                boxed,
+                                cells,
+                                progress,
+                                sparkline,
+                            } => {
+                                let cols = (*columns).max(1) as usize;
+                                let gap = if *boxed { 8.0_f32 } else { 12.0_f32 };
+                                let col_w =
+                                    ((inner_w - gap * (cols as f32 - 1.0)) / cols as f32).max(24.0);
+                                let grid_h = if *boxed { 48.0_f32 } else { 38.0_f32 };
+                                let box_bg = dc.CreateSolidColorBrush(
+                                    &color_rgba(
+                                        ink.0,
+                                        ink.1,
+                                        ink.2,
+                                        if r.is_dark { 0.06 } else { 0.04 },
+                                    ),
+                                    None,
+                                )?;
+                                for (i, cell) in cells.iter().take(cols).enumerate() {
+                                    let x = inner_l + i as f32 * (col_w + gap);
+                                    let cell_rc = D2D_RECT_F {
+                                        left: x,
+                                        top: body_t,
+                                        right: (x + col_w).min(inner_r),
+                                        bottom: (body_t + grid_h).min(content_b),
+                                    };
+                                    let val_brush = if cell.accent_positive {
+                                        &ok_brush
+                                    } else {
+                                        &p_brush
+                                    };
+                                    if *boxed {
+                                        dc.FillRoundedRectangle(&rounded(cell_rc, 8.0), &box_bg);
+                                        draw_text(
+                                            &cell.value,
+                                            &fmt_dev_val_c,
+                                            D2D_RECT_F {
+                                                top: cell_rc.top + 6.0,
+                                                bottom: cell_rc.top + 26.0,
+                                                ..cell_rc
+                                            },
+                                            val_brush,
+                                        );
+                                        draw_text(
+                                            &cell.label,
+                                            &fmt_dev_key_c,
+                                            D2D_RECT_F {
+                                                top: cell_rc.top + 27.0,
+                                                bottom: cell_rc.bottom - 4.0,
+                                                ..cell_rc
+                                            },
+                                            &s_brush,
+                                        );
+                                    } else {
+                                        draw_text(
+                                            &cell.value,
+                                            &fmt_dev_val,
+                                            D2D_RECT_F {
+                                                top: cell_rc.top,
+                                                bottom: cell_rc.top + 21.0,
+                                                ..cell_rc
+                                            },
+                                            val_brush,
+                                        );
+                                        draw_text(
+                                            &cell.label,
+                                            &fmt_dev_key,
+                                            D2D_RECT_F {
+                                                top: cell_rc.top + 22.0,
+                                                bottom: cell_rc.bottom,
+                                                ..cell_rc
+                                            },
+                                            &s_brush,
+                                        );
+                                    }
+                                }
+                                let sub_t = body_t + grid_h + 12.0;
+                                if let Some((ratio, label)) = progress
+                                    && sub_t + 14.0 <= content_b
+                                {
+                                    let label_w = if label.is_empty() { 0.0 } else { 84.0 };
+                                    let bar_r = (inner_r - label_w - 8.0).max(inner_l + 40.0);
+                                    let bar_rc = D2D_RECT_F {
+                                        left: inner_l,
+                                        top: sub_t + 4.0,
+                                        right: bar_r,
+                                        bottom: sub_t + 10.0,
+                                    };
+                                    let track_b = dc.CreateSolidColorBrush(
+                                        &color_rgba(
+                                            ink.0,
+                                            ink.1,
+                                            ink.2,
+                                            if r.is_dark { 0.14 } else { 0.10 },
+                                        ),
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(&rounded(bar_rc, 3.0), &track_b);
+                                    let fw = (bar_rc.right - bar_rc.left) * ratio.clamp(0.0, 1.0);
+                                    if fw > 1.0 {
+                                        dc.FillRoundedRectangle(
+                                            &rounded(
+                                                D2D_RECT_F {
+                                                    right: bar_rc.left + fw,
+                                                    ..bar_rc
+                                                },
+                                                3.0,
+                                            ),
+                                            &p_brush,
+                                        );
+                                    }
+                                    if !label.is_empty() {
+                                        draw_text(
+                                            label,
+                                            &fmt_dev_meta,
+                                            D2D_RECT_F {
+                                                left: bar_r + 8.0,
+                                                top: sub_t,
+                                                right: inner_r,
+                                                bottom: sub_t + 16.0,
+                                            },
+                                            &s_brush,
+                                        );
+                                    }
+                                } else if let Some(pts_raw) = sparkline
+                                    && pts_raw.len() >= 2
+                                    && sub_t + 16.0 <= content_b
+                                {
+                                    let spark_h = (content_b - sub_t - 4.0).clamp(16.0, 40.0);
+                                    let last_i = (pts_raw.len() - 1) as f32;
+                                    if let Ok(path) = self.d2d_factory.CreatePathGeometry()
+                                        && let Ok(sink) = path.Open()
+                                    {
+                                        for (i, &v) in pts_raw.iter().enumerate() {
+                                            let pt_v = Vector2 {
+                                                X: inner_l + (i as f32 / last_i) * inner_w,
+                                                Y: (sub_t + spark_h)
+                                                    - v.clamp(0.0, 1.0) * (spark_h - 4.0)
+                                                    - 2.0,
+                                            };
+                                            if i == 0 {
+                                                sink.BeginFigure(pt_v, D2D1_FIGURE_BEGIN_HOLLOW);
+                                            } else {
+                                                sink.AddLine(pt_v);
+                                            }
+                                        }
+                                        sink.EndFigure(D2D1_FIGURE_END_OPEN);
+                                        if sink.Close().is_ok()
+                                            && let Ok(line_b) = dc.CreateSolidColorBrush(
+                                                &color_rgba(accent.0, accent.1, accent.2, 0.96),
+                                                None,
+                                            )
+                                        {
+                                            dc.DrawGeometry(&path, &line_b, 2.0, None);
+                                        }
+                                    }
+                                }
+                            }
+                            IslandDevBody::StarsChart { .. } => {}
+                        }
+                }
+            } else {
+                draw_text(&r.spec.title, &fmt_title, local(layout.title), &s_brush);
                 draw_text(
-                    &row.label,
-                    &fmt_label,
-                    D2D_RECT_F {
-                        right: rc.left + (rc.right - rc.left) * 0.58,
-                        bottom: text_bottom,
-                        ..rc
-                    },
-                    &s_brush,
-                );
-                draw_text(
-                    &row.value,
-                    &fmt_value,
-                    D2D_RECT_F {
-                        left: rc.left + (rc.right - rc.left) * 0.42,
-                        bottom: text_bottom,
-                        ..rc
-                    },
+                    &r.spec.headline,
+                    &fmt_headline,
+                    local(layout.headline),
                     &p_brush,
                 );
-                if let Some(progress) = row.progress.filter(|p| p.is_finite()) {
-                    let ratio = progress.clamp(0.0, 1.0);
-                    let bar = D2D_RECT_F {
-                        left: rc.left,
-                        top: rc.bottom - 5.0,
-                        right: rc.right,
-                        bottom: rc.bottom - 1.0,
+                draw_text(&r.spec.subtitle, &fmt_sub, local(layout.subtitle), &s_brush);
+
+                let track = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.14 } else { 0.10 }),
+                    None,
+                )?;
+                for (row, rect) in r.spec.rows.iter().zip(layout.rows.iter()) {
+                    let rc = local(*rect);
+                    let text_bottom = if row.progress.is_some() {
+                        rc.bottom - 7.0
+                    } else {
+                        rc.bottom
                     };
-                    dc.FillRoundedRectangle(&rounded(bar, 2.0), &track);
-                    let fill_w = (bar.right - bar.left) * ratio;
-                    if fill_w >= 1.0 {
-                        let color = if ratio >= 0.9 {
-                            pal.danger
-                        } else if ratio >= 0.75 {
-                            pal.warning
-                        } else {
-                            accent
+                    draw_text(
+                        &row.label,
+                        &fmt_label,
+                        D2D_RECT_F {
+                            right: rc.left + (rc.right - rc.left) * 0.58,
+                            bottom: text_bottom,
+                            ..rc
+                        },
+                        &s_brush,
+                    );
+                    draw_text(
+                        &row.value,
+                        &fmt_value,
+                        D2D_RECT_F {
+                            left: rc.left + (rc.right - rc.left) * 0.42,
+                            bottom: text_bottom,
+                            ..rc
+                        },
+                        &p_brush,
+                    );
+                    if let Some(progress) = row.progress.filter(|p| p.is_finite()) {
+                        let ratio = progress.clamp(0.0, 1.0);
+                        let bar = D2D_RECT_F {
+                            left: rc.left,
+                            top: rc.bottom - 5.0,
+                            right: rc.right,
+                            bottom: rc.bottom - 1.0,
                         };
-                        let fill = dc.CreateSolidColorBrush(
-                            &color_rgba(color.0, color.1, color.2, 0.95),
-                            None,
-                        )?;
-                        dc.FillRoundedRectangle(
-                            &rounded(
-                                D2D_RECT_F {
-                                    right: bar.left + fill_w.max(4.0),
-                                    ..bar
-                                },
-                                2.0,
-                            ),
-                            &fill,
-                        );
+                        dc.FillRoundedRectangle(&rounded(bar, 2.0), &track);
+                        let fill_w = (bar.right - bar.left) * ratio;
+                        if fill_w >= 1.0 {
+                            let color = if ratio >= 0.9 {
+                                pal.danger
+                            } else if ratio >= 0.75 {
+                                pal.warning
+                            } else {
+                                accent
+                            };
+                            let fill = dc.CreateSolidColorBrush(
+                                &color_rgba(color.0, color.1, color.2, 0.95),
+                                None,
+                            )?;
+                            dc.FillRoundedRectangle(
+                                &rounded(
+                                    D2D_RECT_F {
+                                        right: bar.left + fill_w.max(4.0),
+                                        ..bar
+                                    },
+                                    2.0,
+                                ),
+                                &fill,
+                            );
+                        }
                     }
                 }
             }

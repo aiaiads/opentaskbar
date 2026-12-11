@@ -27,6 +27,27 @@ pub const MEDIA_EXPANDED_HEIGHT_DIPS: f32 = 208.0;
 pub const CLOCK_EXPANDED_HEIGHT_DIPS: f32 = 220.0;
 /// Expanded height for the Weather + 3-day thermal forecast card (header chip is hidden).
 pub const WEATHER_EXPANDED_HEIGHT_DIPS: f32 = 222.0;
+/// Expanded height for the Developer & Analytics unified card (header chip is hidden).
+pub const DEV_EXPANDED_HEIGHT_DIPS: f32 = 224.0;
+
+/// Returns `true` for Pack 5–6 Developer & Analytics widgets (strictly excluding `AiUsage*`).
+pub fn is_dev_analytics_widget(widget_id: &str) -> bool {
+    matches!(
+        registry::canonical_widget_id(widget_id),
+        "dev_github_notifications"
+            | "dev_github_activity"
+            | "dev_github_overview"
+            | "dev_linear"
+            | "dev_supabase"
+            | "dev_resend"
+            | "dev_leetcode"
+            | "dev_plausible"
+            | "dev_datafast"
+            | "dev_dub"
+            | "gitstatus"
+            | "githubactivity"
+    )
+}
 /// Pinned header and content viewport from the constrained Notch reference.
 pub const NOTCH_STATS_HEADER_DIPS: f32 = 44.0;
 pub const NOTCH_STATS_EXPANDED_HEIGHT_DIPS: f32 = 226.0;
@@ -930,6 +951,64 @@ pub fn island_detail_layout_with_bottom_inset(
         headline,
         subtitle,
         rows: row_rects,
+        buttons: button_rects,
+        media: None,
+        clock: None,
+        weather: None,
+        notch_stats: None,
+    }
+}
+
+/// Clean 8/12/16px-grid layout for Developer & Analytics unified expanded cards.
+pub fn island_dev_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    buttons: usize,
+) -> IslandDetailLayout {
+    let width = if width_dips.is_finite() {
+        width_dips.max(80.0)
+    } else {
+        FIXED_WIDTH_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = (header_h - 4.0).max(24.0);
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 40.0);
+    let panel = (px, top, (width - px).max(px + 40.0), bottom);
+
+    let inner_l = panel.0 + 16.0;
+    let inner_r = (panel.2 - 16.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 12.0;
+    let inner_b = (panel.3 - 12.0).max(inner_t + 40.0);
+    let inner_w = (inner_r - inner_l).max(40.0);
+
+    let buttons = buttons.min(4);
+    let btn_h = 28.0;
+    let gap = 8.0;
+    let mut button_rects = Vec::with_capacity(buttons);
+    if buttons > 0 {
+        let btn_top = (inner_b - btn_h).max(inner_t + 10.0);
+        let bw =
+            ((inner_w - gap * buttons.saturating_sub(1) as f32) / buttons as f32).clamp(1.0, 150.0);
+        let mut x = inner_l;
+        for _ in 0..buttons {
+            button_rects.push((
+                x,
+                btn_top,
+                (x + bw).min(inner_r),
+                (btn_top + btn_h).min(inner_b),
+            ));
+            x += bw + gap;
+        }
+    }
+
+    IslandDetailLayout {
+        panel,
+        title: (inner_l, inner_t, inner_r, (inner_t + 20.0).min(inner_b)),
+        headline: (0.0, 0.0, 0.0, 0.0),
+        subtitle: (0.0, 0.0, 0.0, 0.0),
+        rows: Vec::new(),
         buttons: button_rects,
         media: None,
         clock: None,

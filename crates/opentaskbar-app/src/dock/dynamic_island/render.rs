@@ -523,6 +523,7 @@ impl DynamicIslandWindow {
                             Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
                             Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
+                            Some(id) if is_dev_analytics_widget(id) => DEV_EXPANDED_HEIGHT_DIPS,
                             _ => policy::island_height_dips(true),
                         }
                     }
@@ -934,14 +935,20 @@ impl DynamicIslandWindow {
         self.island.expanded && self.is_media_page_active()
     }
 
-    /// True while an expanded detail card (Media, Clock, or Weather) owns its own
-    /// full header content and hides the compact header chip to avoid duplication.
+    pub(crate) fn is_dev_page_active(&self) -> bool {
+        self.current_widget_id()
+            .is_some_and(is_dev_analytics_widget)
+    }
+
+    /// True while an expanded detail card (Media, Clock, Weather, Prayer, or Dev/Analytics)
+    /// owns its own full header content and hides the compact header chip to avoid duplication.
     pub(crate) fn unified_detail_expanded(&self) -> bool {
         self.island.expanded
             && (self.is_media_page_active()
                 || self.is_clock_page_active()
                 || self.is_weather_page_active()
-                || self.is_prayer_page_active())
+                || self.is_prayer_page_active()
+                || self.is_dev_page_active())
     }
 
     fn current_atmosphere_scene(&mut self) -> Option<AtmosphereScene> {
@@ -1514,10 +1521,10 @@ impl DynamicIslandWindow {
                 }
                 if redraw || self.page_keys[idx].is_empty() {
                     let id = &self.page_ids[idx];
-                    let spec = self
-                        .runtime
-                        .get()
-                        .chip_spec(id, &self.settings, self.is_dark);
+                    let spec =
+                        self.runtime
+                            .get()
+                            .island_chip_spec(id, &self.settings, self.is_dark);
                     // No hover or press background effect on island chips
                     // (maintainer call): hover and press stay tracked in
                     // pointer handling for cursor feedback and click/swipe
@@ -1880,6 +1887,14 @@ impl DynamicIslandWindow {
                     WEATHER_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                     weather_detail.as_ref().map_or(0, |w| w.forecast.len()),
+                )
+            } else if spec.dev.is_some() {
+                island_dev_detail_layout(
+                    self.width_dips,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    DEV_EXPANDED_HEIGHT_DIPS,
+                    bottom_inset,
+                    spec.actions.len().min(3) + usize::from(open_full),
                 )
             } else {
                 island_detail_layout_with_bottom_inset(

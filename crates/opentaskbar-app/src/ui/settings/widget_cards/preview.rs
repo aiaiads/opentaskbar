@@ -2740,6 +2740,15 @@ impl SettingsView {
                     }));
                 chip(div().flex().items_center().justify_center().child(grid))
             }
+            WidgetChipSpec::IslandDevPill {
+                primary, secondary, ..
+            } => {
+                let mut row = hrow(6.0).child(txt_w(12.0, gpui::FontWeight::SEMIBOLD, fg, primary));
+                if let Some(sec) = secondary.filter(|s| !s.is_empty()) {
+                    row = row.child(txt_w(11.0, gpui::FontWeight::NORMAL, sub, sec));
+                }
+                chip(row)
+            }
         }
     }
 }
