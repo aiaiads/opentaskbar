@@ -188,6 +188,30 @@ fn store_updates_tooltip_in_place_without_duplicating_and_keeps_distinct_uids() 
 }
 
 #[test]
+fn registration_version_is_preserved_on_modify_and_reset_on_add() {
+    let mut store = LiveTrayStore::default();
+    let apply = |store: &mut LiveTrayStore, message, version| {
+        let event = parse_shell_tray_data(&build_shell_tray_packet(PacketSpec {
+            message,
+            hwnd: 0x1000,
+            uid: 1,
+            flags: NIF_MESSAGE,
+            callback_message: 0x8001,
+            version,
+            ..Default::default()
+        }))
+        .unwrap();
+        store.apply(event, 1234, "example.exe".into());
+    };
+    apply(&mut store, NIM_ADD, None);
+    apply(&mut store, NIM_SETVERSION, Some(NOTIFYICON_VERSION_4));
+    apply(&mut store, NIM_MODIFY, None);
+    assert_eq!(store.visible_icons()[0].version, NOTIFYICON_VERSION_4);
+    apply(&mut store, NIM_ADD, None);
+    assert_eq!(store.visible_icons()[0].version, 0);
+}
+
+#[test]
 fn primary_activation_uses_registered_icon_id_and_protocol() {
     let point = POINT { x: -120, y: 840 };
     assert_eq!(
