@@ -131,13 +131,19 @@ impl EntityInputHandler for SettingsView {
 
     fn marked_text_range(
         &self,
-        _window: &mut Window,
+        window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<Range<usize>> {
-        None
+        let field = self.focused_text_field(window);
+        self.ime_marked
+            .as_ref()
+            .filter(|(marked_field, _)| *marked_field == field)
+            .map(|(_, range)| range.clone())
     }
 
-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
+    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+        self.ime_marked = None;
+    }
 
     fn replace_text_in_range(
         &mut self,
@@ -147,7 +153,13 @@ impl EntityInputHandler for SettingsView {
         cx: &mut Context<Self>,
     ) {
         let field = self.focused_text_field(window);
-        let range = range.unwrap_or_else(|| self.text_field_ref(field).1);
+        let marked = self
+            .ime_marked
+            .as_ref()
+            .filter(|(marked_field, _)| *marked_field == field)
+            .map(|(_, marked)| marked.clone());
+        let range = Self::ime_replacement_range(range, marked, self.text_field_ref(field).1);
+        // replace_text_field_range clears the marked range (commit/cancel).
         self.replace_text_field_range(field, range, text);
         cx.notify();
     }
@@ -156,13 +168,39 @@ impl EntityInputHandler for SettingsView {
         &mut self,
         range: Option<Range<usize>>,
         new_text: &str,
-        _new_selected_range: Option<Range<usize>>,
+        new_selected_range: Option<Range<usize>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let field = self.focused_text_field(window);
-        let range = range.unwrap_or_else(|| self.text_field_ref(field).1);
-        self.replace_text_field_range(field, range, new_text);
+        let marked = self
+            .ime_marked
+            .as_ref()
+            .filter(|(marked_field, _)| *marked_field == field)
+            .map(|(_, marked)| marked.clone());
+        let target = Self::ime_replacement_range(range, marked, self.text_field_ref(field).1);
+        let (before_text, _) = self.text_field_ref(field);
+        let before_len = before_text.encode_utf16().count();
+        let clean_len = new_text
+            .chars()
+            .filter(|ch| !matches!(ch, '\r' | '\n'))
+            .map(|ch| ch.len_utf16())
+            .sum::<usize>();
+        self.replace_text_field_range(field, target.clone(), new_text);
+        // The marked range now covers exactly the inserted composition text,
+        // so the next composition update replaces it in place instead of
+        // appending. (If a stepper buffer rejected the edit, the length
+        // check leaves no marked range rather than a stale one.)
+        let (after_text, _) = self.text_field_ref(field);
+        let after_len = after_text.encode_utf16().count();
+        self.ime_marked = Self::ime_marked_after(before_len, &target, clean_len, after_len)
+            .map(|marked| (field, marked));
+        if let Some(selected) = new_selected_range {
+            self.set_text_field_selection(
+                field,
+                (target.start + selected.start)..(target.start + selected.end),
+            );
+        }
         cx.notify();
     }
 

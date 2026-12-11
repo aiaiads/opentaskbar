@@ -300,6 +300,7 @@ impl SettingsView {
             search_text: String::new(),
             search_selection: 0..0,
             search_focus: cx.focus_handle(),
+            ime_marked: None,
             stepper_edit: None,
             stepper_edit_focus: cx.focus_handle(),
             custom_theme_name: initial_theme_name,
@@ -712,6 +713,9 @@ impl SettingsView {
         range: Range<usize>,
         text: &str,
     ) {
+        // Any direct edit ends the current IME composition's marked range;
+        // `replace_and_mark_text_in_range` re-establishes it right after.
+        self.ime_marked = None;
         // Strip newlines from single-line inputs (e.g. pasted API keys or theme names).
         let clean: String = text
             .chars()
@@ -873,6 +877,40 @@ impl SettingsView {
         }
     }
 
+    /// Sets one field's selection (UTF-16 offsets), clamped to its text length.
+    pub(crate) fn set_text_field_selection(&mut self, field: ActiveTextField, range: Range<usize>) {
+        let (text, _) = self.text_field_ref(field);
+        let len = text.encode_utf16().count();
+        let start = range.start.min(len);
+        let end = range.end.clamp(start, len);
+        match field {
+            ActiveTextField::Search => self.search_selection = start..end,
+            ActiveTextField::CustomThemeName => self.custom_theme_name_selection = start..end,
+            ActiveTextField::WidgetInput(pid) => {
+                self.widget_input_selections.insert(pid, start..end);
+            }
+            ActiveTextField::Stepper(id) => {
+                if let Some(edit) = self.stepper_edit.as_mut().filter(|edit| edit.id == id) {
+                    edit.selection = start..end;
+                }
+            }
+            ActiveTextField::StockMarketSecret => self.stock_market_secret_selection = start..end,
+            ActiveTextField::GitHubActivitySecret => {
+                self.github_activity_secret_selection = start..end;
+            }
+            ActiveTextField::AnalyticsSecret(pid) => {
+                self.analytics_secret_selections.insert(pid, start..end);
+            }
+            ActiveTextField::PlausibleSiteId => self.plausible_site_id_selection = start..end,
+            ActiveTextField::SocialId(wid) => {
+                self.social_id_selections.insert(wid, start..end);
+            }
+            ActiveTextField::SocialSecret(wid) => {
+                self.social_secret_selections.insert(wid, start..end);
+            }
+        }
+    }
+
     pub(crate) fn handle_text_field_key_down(
         &mut self,
         field: ActiveTextField,
@@ -997,6 +1035,31 @@ impl SettingsView {
             units += ch.len_utf16();
         }
         text.len()
+    }
+
+    /// Which range an IME composition update replaces: the platform passes
+    /// `None` for composition updates, meaning "the currently marked text";
+    /// fall back to the selection only when nothing is marked.
+    pub(crate) fn ime_replacement_range(
+        passed: Option<Range<usize>>,
+        marked: Option<Range<usize>>,
+        selection: Range<usize>,
+    ) -> Range<usize> {
+        passed.or(marked).unwrap_or(selection)
+    }
+
+    /// The marked range after a composition update inserts `clean_len`
+    /// UTF-16 units at `target`: exactly the inserted text when the edit
+    /// landed as expected, or `None` when the buffer rejected it (stepper
+    /// validation), so a stale range can never replace unrelated text.
+    pub(crate) fn ime_marked_after(
+        before_len: usize,
+        target: &Range<usize>,
+        clean_len: usize,
+        after_len: usize,
+    ) -> Option<Range<usize>> {
+        (after_len == before_len - (target.end - target.start) + clean_len)
+            .then(|| target.start..target.start + clean_len)
     }
 
     pub(crate) fn clear_search(&mut self) {
