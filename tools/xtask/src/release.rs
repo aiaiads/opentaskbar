@@ -64,13 +64,41 @@ fn parse(args: &[String]) -> Result<Options, String> {
 }
 
 fn execute(root: &Path, program: &Path, args: &[&str]) -> Result<(), String> {
-    let status = Command::new(program)
+    let output = Command::new(program)
         .args(args)
         .current_dir(root)
-        .status()
+        .output()
         .map_err(|error| format!("cannot start {}: {error}", program.display()))?;
-    if !status.success() {
-        return Err(format!("{} failed: {status}", program.display()));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !stdout.is_empty() {
+        print!("{stdout}");
+    }
+    if !stderr.is_empty() {
+        eprint!("{stderr}");
+    }
+    if !output.status.success() {
+        let mut combined = stdout.into_owned();
+        if !stderr.trim().is_empty() {
+            if !combined.is_empty() {
+                combined.push('\n');
+            }
+            combined.push_str(stderr.trim_end());
+        }
+        // Keep the tail: tools such as WiX print their diagnostic last, and a
+        // bare exit status gives a release log nothing actionable to act on.
+        let lines: Vec<&str> = combined.lines().collect();
+        let tail = lines[lines.len().saturating_sub(40)..].join("\n");
+        return Err(format!(
+            "{} failed ({}): {}",
+            program.display(),
+            output.status,
+            if tail.trim().is_empty() {
+                "(no output captured)"
+            } else {
+                tail.trim()
+            }
+        ));
     }
     Ok(())
 }
