@@ -80,6 +80,7 @@ const TRAY_NOTIFY_CLASS: &str = "TrayNotifyWnd";
 const XAML_OVERFLOW_CLASS: &str = "TopLevelWindowForOverflowXamlIsland";
 const CLASSIC_OVERFLOW_CLASS: &str = "NotifyIconOverflowWindow";
 const TOOLBAR_CLASS: &str = "ToolbarWindow32";
+const XAML_BRIDGE_CLASS: &str = "Windows.UI.Composition.DesktopWindowContentBridge";
 /// Class prefix of Windows 11 XAML notification-area buttons
 /// (`SystemTray.NormalButton` and friends).
 const XAML_TRAY_BUTTON_PREFIX: &str = "SystemTray.";
@@ -480,11 +481,13 @@ fn discover_explorer_tray() -> Option<ExplorerTray> {
         pid,
         ..ExplorerTray::default()
     };
-    // Include Explorer's primary taskbar even when taskbar replacement hides it
-    // via `SW_HIDE`: UIA still exposes the tray buttons and invokes their native
-    // context menus.
+    // When Explorer's top-level XAML window is hidden, its UIA tree can be
+    // empty even though the content bridge still exposes the notification icons.
+    // Use one root per island to avoid counting the same button twice.
+    let xaml_root =
+        find_owned_window(taskbar_hwnd, XAML_BRIDGE_CLASS, pid, false).unwrap_or(taskbar_hwnd);
     tray.hosts.push(TrayHost {
-        hwnd: taskbar_hwnd as usize,
+        hwnd: xaml_root as usize,
         kind: TrayHostKind::Xaml,
     });
     if let Some(notify) = find_owned_window(taskbar_hwnd, TRAY_NOTIFY_CLASS, pid, false) {
@@ -499,8 +502,13 @@ fn discover_explorer_tray() -> Option<ExplorerTray> {
         (CLASSIC_OVERFLOW_CLASS, TrayHostKind::Classic, true),
     ] {
         if let Some(hwnd) = find_owned_window(std::ptr::null_mut(), class, pid, require_visible) {
+            let root = if kind == TrayHostKind::Xaml {
+                find_owned_window(hwnd, XAML_BRIDGE_CLASS, pid, false).unwrap_or(hwnd)
+            } else {
+                hwnd
+            };
             tray.hosts.push(TrayHost {
-                hwnd: hwnd as usize,
+                hwnd: root as usize,
                 kind,
             });
             if kind == TrayHostKind::Classic {

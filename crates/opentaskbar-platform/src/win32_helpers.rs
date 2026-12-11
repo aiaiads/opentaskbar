@@ -117,6 +117,67 @@ pub fn set_window_long_ptr(
     }
 }
 
+/// Requests a window's standard accessibility close action. Call from a worker
+/// thread, since an out-of-process UI Automation provider can take time to respond.
+pub fn close_window_via_uia(hwnd: usize, pid: u32) -> bool {
+    use windows::Win32::Foundation::HWND as WinHwnd;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationWindowPattern,
+        UIA_WindowPatternId,
+    };
+    use windows::core::Interface;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+
+    let matches_window = || {
+        let mut current_pid = 0;
+        // SAFETY: the handle is queried only and current_pid is a valid out pointer.
+        unsafe { GetWindowThreadProcessId(hwnd as _, &mut current_pid) };
+        current_pid == pid
+    };
+    if hwnd == 0 || pid == 0 || pid == std::process::id() || !matches_window() {
+        return false;
+    }
+    let Some(_apartment) = crate::com::ComApartment::mta() else {
+        return false;
+    };
+    // SAFETY: COM is initialized on this thread and all interface references
+    // remain on it, with the target HWND and PID checked before dispatch.
+    unsafe {
+        let Ok(automation) =
+            CoCreateInstance::<_, IUIAutomation>(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(automation2) = automation.cast::<IUIAutomation2>() else {
+            return false;
+        };
+        if automation2.SetConnectionTimeout(1_500).is_err()
+            || automation2.SetTransactionTimeout(1_500).is_err()
+        {
+            return false;
+        }
+        let Ok(element) = automation.ElementFromHandle(WinHwnd(hwnd as *mut _)) else {
+            return false;
+        };
+        if element
+            .CurrentProcessId()
+            .ok()
+            .and_then(|id| u32::try_from(id).ok())
+            != Some(pid)
+        {
+            return false;
+        }
+        let Ok(pattern) = element
+            .GetCurrentPattern(UIA_WindowPatternId)
+            .and_then(|pattern| pattern.cast::<IUIAutomationWindowPattern>())
+        else {
+            return false;
+        };
+        matches_window() && pattern.Close().is_ok()
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/win32_helpers_tests.rs"]
 mod tests;
