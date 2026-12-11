@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "No se encontraron ajustes coincidentes.",
     "LanguageDescription": "Elige el idioma de OpenTaskbar.",
     "ClockDateFormat": "Formato de fecha",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "Ajusta la distribución del dock y su comportamiento en tus pantallas.",
     "SettingsPageWidgetsDescription": "Elige qué widgets aparecen en el dock y configúralos.",
     "SettingsPageThemesDescription": "Personaliza los colores, materiales y efectos del dock.",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "Añadir nota",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "Nota del día",
     "CalendarNotePlaceholder": "Escribe una nota para este día...",
     "AiUsageCompact": "Uso de IA compacto",

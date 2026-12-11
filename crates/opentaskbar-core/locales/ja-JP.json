@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "一致する設定が見つかりません。",
     "LanguageDescription": "OpenTaskbar の言語を選択します。",
     "ClockDateFormat": "日付形式",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "ドックのレイアウトと画面での動作を調整します。",
     "SettingsPageWidgetsDescription": "ドックに表示するウィジェットを選択して設定します。",
     "SettingsPageThemesDescription": "ドックの色、マテリアル、効果をカスタマイズします。",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "メモを追加",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "この日のメモ",
     "CalendarNotePlaceholder": "この日のメモを入力...",
     "AiUsageCompact": "AI 使用状況をコンパクト表示",

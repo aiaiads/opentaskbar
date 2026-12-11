@@ -498,7 +498,11 @@ impl WidgetRuntime {
                 let info = telemetry::local_clock_info();
                 let (time, date) = telemetry::format_clock(&info, settings);
                 set_chip_clock_below(settings.clock_date_layout == ClockDateLayout::Below);
-                let weekday = if clock_weekday_is_redundant(&date, &info.weekday_short) {
+                let weekday = if matches!(
+                    settings.date_style,
+                    opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
+                        | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
+                ) {
                     String::new()
                 } else {
                     info.weekday_short

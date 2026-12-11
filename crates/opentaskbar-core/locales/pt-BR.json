@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "Nenhuma configuração correspondente encontrada.",
     "LanguageDescription": "Escolha o idioma do OpenTaskbar.",
     "ClockDateFormat": "Formato de data",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "Ajuste o layout da barra e como ela se comporta nas suas telas.",
     "SettingsPageWidgetsDescription": "Escolha quais widgets aparecem na barra e configure-os.",
     "SettingsPageThemesDescription": "Personalize as cores, materiais e efeitos da barra.",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "Adicionar nota",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "Nota do dia",
     "CalendarNotePlaceholder": "Escreva uma nota para este dia...",
     "AiUsageCompact": "Uso de IA compacto",

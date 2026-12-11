@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "일치하는 설정을 찾을 수 없습니다.",
     "LanguageDescription": "OpenTaskbar에서 사용할 언어를 선택하세요.",
     "ClockDateFormat": "날짜 형식",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "도크 레이아웃과 화면에서의 동작을 조정합니다.",
     "SettingsPageWidgetsDescription": "도크에 표시할 위젯을 선택하고 구성합니다.",
     "SettingsPageThemesDescription": "도크의 색상, 재질 및 효과를 사용자 지정합니다.",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "메모 추가",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "일일 메모",
     "CalendarNotePlaceholder": "이 날의 메모를 입력하세요...",
     "AiUsageCompact": "AI 사용량 간단히 보기",

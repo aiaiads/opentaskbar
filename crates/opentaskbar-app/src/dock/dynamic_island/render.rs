@@ -1696,9 +1696,11 @@ impl DynamicIslandWindow {
                 let weekday_text = widgets::telemetry::weekday_name(
                     widgets::telemetry::weekday_of(info.year, info.month, info.day),
                 );
-                let month_full = loc::t(widgets::telemetry::month_key(info.month));
-                let date_text = format!("{} {} {}", info.day, month_full, info.year);
-                let month_year_label = format!("{} {}", month_full, info.year);
+                let culture = loc::language();
+                let date_text =
+                    widgets::telemetry::format_long_date(culture, info.year, info.month, info.day);
+                let month_year_label =
+                    widgets::telemetry::format_month_year(culture, info.year, info.month);
                 let (day_ratio, _, _, left_hrs) = widgets::telemetry::day_progress_metrics();
                 let day_progress_text = format!(
                     "{} · {}",

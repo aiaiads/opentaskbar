@@ -55,6 +55,7 @@
     "SettingsSearchEmpty": "Подходящие настройки не найдены.",
     "LanguageDescription": "Выберите язык OpenTaskbar.",
     "ClockDateFormat": "Формат даты",
+    "ClockDayAndShortDateFormat": "{0} {1}",
     "SettingsPageDockDescription": "Настройте расположение дока и его поведение на мониторах.",
     "SettingsPageWidgetsDescription": "Выберите, какие виджеты отображаются в доке, и настройте их.",
     "SettingsPageThemesDescription": "Настройте цвета, материалы и эффекты дока.",
@@ -990,6 +991,10 @@
   },
   "widgets": {
     "CalendarAddNote": "Добавить заметку",
+    "CalendarMonthDayFormat": "{0} {1}",
+    "CalendarMonthYearFormat": "{0} {1}",
+    "CalendarLongDateFormat": "{0} {1} {2}",
+    "CalendarFullDateFormat": "{0}, {1}",
     "CalendarDayNote": "Заметка дня",
     "CalendarNotePlaceholder": "Напишите заметку на этот день...",
     "AiUsageCompact": "Компактное использование ИИ",
