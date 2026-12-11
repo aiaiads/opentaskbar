@@ -524,6 +524,11 @@ fn check_language_mix(
                         "widgets.WidgetStacksHint",
                         "Adicione aplicativos a pilhas para vê-los aqui"
                     )
+                    | (
+                        "es-ES",
+                        "dock.LauncherHotkeyDescription",
+                        "Atajo de teclado para abrir la búsqueda y el lanzador de aplicaciones."
+                    )
             ) {
                 continue;
             }
