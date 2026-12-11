@@ -441,6 +441,9 @@ unsafe extern "system" fn dock_wnd_proc(
                 }
                 state.clear_keyboard_navigation(true);
                 state.handle_lbutton_down(mx, my);
+                state.tray_double_press = state.pressed_tray_pin.is_some()
+                    && state.pressed_tray_pin == state.last_tray_click;
+                state.last_tray_click = None;
                 if crate::platform::start_menu_state::is_open() {
                     crate::platform::start_menu_state::on_dock_activated();
                 }
@@ -520,6 +523,8 @@ unsafe extern "system" fn dock_wnd_proc(
             let mx = loword_i16(lparam) / state.dpi;
             let my = hiword_i16(lparam) / state.dpi;
             state.clear_keyboard_navigation(true);
+            state.last_tray_click = None;
+            state.tray_double_press = false;
             state.handle_lbutton_down(mx, my);
             // The dock can take focus while WS_EX_NOACTIVATE suppresses the
             // foreground hook; tell WS-B so Start's cached state is refreshed
@@ -712,6 +717,13 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_APP_ICONS => {
+            for (path, pinned) in tray::take_pending_pin_changes(state.hwnd) {
+                state.set_background_pin(&path, pinned);
+            }
+            if state.sync_live_tray_icons() {
+                state.update_visuals();
+            }
+            tray::notify_tray_flyout();
             state.drain_loaded_icons();
             0
         }
@@ -807,7 +819,11 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_APP_WIN_SLOT => {
-            state.activate_slot_by_hotkey(wparam, lparam != 0);
+            if wparam == crate::dock::run::WIN_TRAY_FOCUS {
+                state.start_tray_keyboard_navigation();
+            } else {
+                state.activate_slot_by_hotkey(wparam, lparam != 0);
+            }
             0
         }
         WM_APP_VOLUME_KEY => {
@@ -1249,8 +1265,10 @@ unsafe extern "system" fn dock_wnd_proc(
             state.note_external_foreground();
             state.reconcile_pointer_after_interaction();
             let slots_changed = state.sync_slots(true);
+            let tray_changed = state.sync_live_tray_icons();
+            state.request_tray_refresh();
             state.evaluate_auto_hide();
-            if slots_changed {
+            if slots_changed || tray_changed {
                 state.update_visuals();
             }
             0
@@ -1456,11 +1474,7 @@ impl DockState {
             return;
         }
         if let Some(index) = self.hit_tray_pin(tray_rc, mx, my)
-            && let Some(path) = self
-                .settings
-                .user_pinned_background_apps
-                .get(index)
-                .cloned()
+            && let Some(path) = self.active_tray_pins.get(index).cloned()
         {
             let click_point = self.click_screen_point(mx, my);
             self.hover_flyout_open = true;
@@ -2141,6 +2155,98 @@ impl DockState {
             .collect()
     }
 
+    /// The tray has a keyboard sequence independent of the ordinary dock items.
+    fn start_tray_keyboard_navigation(&mut self) {
+        if !self.settings.show_tray_button || self.is_suspended() {
+            return;
+        }
+        self.clear_keyboard_navigation(false);
+        self.keyboard_focus = Some("tray-overflow".to_owned());
+        self.scroll_content_item_into_view(layout::ContentItem::Tray);
+        self.set_target_hidden(false);
+        self.raise_dock_topmost();
+        // SAFETY: the explicit Win+B gesture requests keyboard focus for this dock.
+        unsafe {
+            SetForegroundWindow(self.hwnd as HWND);
+        }
+        self.ensure_animation();
+        self.update_visuals();
+    }
+
+    pub(crate) fn tray_keyboard_index(&self) -> Option<usize> {
+        let token = self.keyboard_focus.as_deref()?;
+        if token == "tray-overflow" {
+            return Some(self.tray_pin_visuals.len());
+        }
+        let pin = token.strip_prefix("tray-pin:")?;
+        self.active_tray_pins
+            .iter()
+            .take(self.tray_pin_visuals.len())
+            .position(|key| key == pin)
+    }
+
+    pub(crate) fn tray_keyboard_rect(&self) -> Option<DipRect> {
+        let index = self.tray_keyboard_index()?;
+        let count = self.tray_pin_visuals.len();
+        let tray = self.right_widget_rects_dips().0?;
+        if index == count {
+            return Some(tray);
+        }
+        Some(tray_pin_rect_for_axis(
+            layout::axis_for_edge(effective_edge(&self.settings)),
+            tray,
+            tray_pin_cell(self.size_profile().cell),
+            widget_gap(&self.settings),
+            count,
+            index,
+        ))
+    }
+
+    fn handle_tray_keyboard(&mut self, vk: u16) -> bool {
+        let Some(index) = self.tray_keyboard_index() else {
+            return false;
+        };
+        let count = self.tray_pin_visuals.len();
+        let reverse = vk == VK_LEFT || vk == VK_UP || (vk == VK_TAB && win32::is_shift_down());
+        if matches!(vk, VK_TAB | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
+            let next = if reverse {
+                (index + count) % (count + 1)
+            } else {
+                (index + 1) % (count + 1)
+            };
+            self.keyboard_focus = Some(if next == count {
+                "tray-overflow".to_owned()
+            } else {
+                format!("tray-pin:{}", self.active_tray_pins[next])
+            });
+            self.ensure_animation();
+            self.update_visuals();
+            return true;
+        }
+        if matches!(vk, VK_RETURN | 0x20) {
+            let rect = self.tray_keyboard_rect();
+            self.clear_keyboard_navigation(false);
+            if let Some(rect) = rect {
+                if index == count {
+                    self.open_background_apps_menu(rect);
+                } else if let Some(pin) = self.active_tray_pins.get(index) {
+                    let point =
+                        self.click_screen_point((rect.0 + rect.2) * 0.5, (rect.1 + rect.3) * 0.5);
+                    tray::keyboard_activate_pinned_app(self.hwnd, pin, point);
+                }
+            }
+            self.update_visuals();
+            return true;
+        }
+        if vk == 0x5D || (vk == 0x79 && win32::is_shift_down()) {
+            if let Some(rect) = self.tray_keyboard_rect() {
+                self.handle_rbutton_up((rect.0 + rect.2) * 0.5, (rect.1 + rect.3) * 0.5);
+            }
+            return true;
+        }
+        false
+    }
+
     fn next_keyboard_focus_cell(&self, reverse: bool) -> Option<layout::ContentCell> {
         let cells = self.movable_content_cells();
         let index = layout::next_keyboard_focus_cell_index(
@@ -2446,6 +2552,9 @@ impl DockState {
     /// Keyboard navigation over dock items: Tab/arrows move focus, Escape closes any
     /// transient island/flyout/stack and returns focus to the originating dock item.
     pub(crate) fn handle_key_down(&mut self, vk: u16) {
+        if self.handle_tray_keyboard(vk) {
+            return;
+        }
         match vk {
             VK_LWIN | VK_RWIN => {
                 // `arm_win_key_reveal` applies the same gate as the low-level hook.

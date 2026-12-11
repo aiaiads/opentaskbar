@@ -1415,11 +1415,7 @@ impl DockState {
             let cx = tray_rc.map_or(pill_left + pill_w - 110.0, |(l, _, r, _)| (l + r) * 0.5);
             Some((Cow::Owned(loc::t("TrayApps")), cx, pill_top - 8.0))
         } else if let Some(index) = self.hovered_tray_pin
-            && self
-                .settings
-                .user_pinned_background_apps
-                .get(index)
-                .is_some()
+            && self.active_tray_pins.get(index).is_some()
             && let Some(tray) = self.tray_button_rect_in(&content, pill_top, pill_h)
         {
             let (left, _, right, _) = tray_pin_rect(
@@ -1435,8 +1431,7 @@ impl DockState {
                 .map_or("", |pin| pin.label.as_str());
             // Zero synchronous filesystem I/O in `update_visuals`: read only cached count if any.
             let cached_count = self
-                .settings
-                .user_pinned_background_apps
+                .active_tray_pins
                 .get(index)
                 .and_then(|path| self.folder_snapshots.get(path))
                 .and_then(|snap| snap.total_count);

@@ -185,7 +185,6 @@ impl DockState {
             if !tdrag.active && (main - tdrag.origin_x).abs() >= DRAG_THRESHOLD_PX {
                 tdrag.active = true;
                 self.pressed_tray = false;
-                self.pressed_tray_pin = None;
                 self.hovered_tray = false;
                 self.hovered_tray_pin = None;
                 self.hover_mouse_x = None;
@@ -194,7 +193,12 @@ impl DockState {
             }
             self.tray_drag = Some(tdrag);
             if tdrag.active {
-                self.update_content_order_drag(main);
+                if self.pressed_tray_pin.is_some() {
+                    let tray = self.right_widget_rects_dips().0;
+                    self.hovered_tray_pin = self.hit_tray_pin(tray, mx, my);
+                } else {
+                    self.update_content_order_drag(main);
+                }
                 self.update_visuals();
             }
             return;
@@ -746,12 +750,13 @@ impl DockState {
             return;
         }
         if let Some(index) = self.hit_tray_pin(tray_rc, mx, my) {
-            self.pressed_tray_pin = self
-                .settings
-                .user_pinned_background_apps
-                .get(index)
-                .cloned();
-            self.arm_tray_drag(main, tray_rc);
+            self.pressed_tray_pin = self.active_tray_pins.get(index).cloned();
+            self.tray_drag = Some(TrayDragState {
+                origin_x: main,
+                current_x: main,
+                grab_offset_x: 0.0,
+                active: false,
+            });
             self.ensure_animation();
             self.update_visuals();
             return;
@@ -821,8 +826,7 @@ impl DockState {
         }
     }
 
-    /// Arms a drag of the background-apps group from a press on its tray
-    /// button or one of its pinned tray icons.
+    /// Arms a drag of the background-apps group from the overflow button.
     fn arm_tray_drag(&mut self, main: f32, tray: Option<DipRect>) {
         let Some(tray) = tray else {
             return;
@@ -1047,7 +1051,17 @@ impl DockState {
         }
         if let Some(tdrag) = self.tray_drag.take() {
             if tdrag.active {
-                self.finish_content_order_drag(main - tdrag.grab_offset_x);
+                if let Some(path) = self.pressed_tray_pin.take() {
+                    if let Some(index) = self.hit_tray_pin(tray_rc, mx, my)
+                        && let Some(target) = self.active_tray_pins.get(index).cloned()
+                    {
+                        self.reorder_background_pin(&path, &target);
+                    } else if self.hit_rect_in_dock_viewport(&sm, tray_rc, mx, my) {
+                        self.set_background_pin(&path, false);
+                    }
+                } else {
+                    self.finish_content_order_drag(main - tdrag.grab_offset_x);
+                }
                 self.update_visuals();
                 return;
             }
@@ -1056,8 +1070,7 @@ impl DockState {
         if let Some(path) = self.pressed_tray_pin.take() {
             if self.animations_effective()
                 && let Some(pos) = self
-                    .settings
-                    .user_pinned_background_apps
+                    .active_tray_pins
                     .iter()
                     .position(|p| p.eq_ignore_ascii_case(&path))
                 && let Some(pin) = self.tray_pin_visuals.get_mut(pos)
@@ -1067,10 +1080,13 @@ impl DockState {
             }
             self.ensure_animation();
             self.update_visuals();
-            if self.hit_tray_pin(tray_rc, mx, my).is_some_and(|index| {
-                self.settings.user_pinned_background_apps[index].eq_ignore_ascii_case(&path)
-            }) {
-                tray::open_pinned_app(self.hwnd, &path);
+            if self
+                .hit_tray_pin(tray_rc, mx, my)
+                .is_some_and(|index| self.active_tray_pins[index].eq_ignore_ascii_case(&path))
+            {
+                let double_click = std::mem::take(&mut self.tray_double_press);
+                self.last_tray_click = (!double_click).then(|| path.clone());
+                tray::click_pinned_app(self.hwnd, &path, double_click);
             }
             return;
         }
@@ -1086,28 +1102,7 @@ impl DockState {
                 && let Some(rc) = tray_rc
                 && self.hit_rect_in_dock_viewport(&sm, Some(rc), mx, my)
             {
-                let (ax, ay) = self.flyout_anchor_px(rc);
-                let edge = self.dock_flyout_edge();
-                self.hide_tooltip_for_flyout();
-                self.hover_flyout_open = true;
-                let pin_changes = {
-                    let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
-                    tray::open_background_apps_flyout(
-                        self.hwnd,
-                        self.is_dark,
-                        &self.settings,
-                        ax,
-                        ay,
-                        edge,
-                        &self.settings.user_pinned_background_apps,
-                    )
-                };
-                self.hover_flyout_open = false;
-                for (path, pinned) in pin_changes {
-                    self.set_background_pin(&path, pinned);
-                }
-                self.reconcile_pointer_after_interaction();
-                self.update_visuals();
+                self.open_background_apps_menu(rc);
             }
             return;
         }
@@ -1300,12 +1295,48 @@ impl DockState {
         }
     }
 
+    pub(crate) fn open_background_apps_menu(&mut self, rc: DipRect) {
+        if self.hover_flyout_open {
+            return;
+        }
+        let (ax, ay) = self.flyout_anchor_px(rc);
+        let edge = self.dock_flyout_edge();
+        self.hide_tooltip_for_flyout();
+        self.hover_flyout_open = true;
+        let flyout_settings = self.settings.clone();
+        let pin_changes = {
+            let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
+            tray::open_background_apps_flyout(
+                self.hwnd,
+                self.is_dark,
+                &flyout_settings,
+                ax,
+                ay,
+                edge,
+                &flyout_settings.user_pinned_background_apps,
+            )
+        };
+        self.hover_flyout_open = false;
+        for (path, pinned) in pin_changes {
+            self.set_background_pin(&path, pinned);
+        }
+        self.reconcile_pointer_after_interaction();
+        self.update_visuals();
+    }
+
     pub(crate) fn handle_mbutton_down(&mut self, mx: f32, my: f32) {
         self.hide_preview_now();
         // Capture on every middle press, including a non-scrollable dock: without
         // it a drag that leaves the window loses the matching WM_MBUTTONUP and
         // leaves the dock (or the shell) in a stuck press state.
         acquire_capture(self.hwnd as HWND, CAP_MIDDLE);
+        let tray = self.right_widget_rects_dips().0;
+        self.pressed_middle_tray_pin = self
+            .hit_tray_pin(tray, mx, my)
+            .and_then(|index| self.active_tray_pins.get(index).cloned());
+        if self.pressed_middle_tray_pin.is_some() {
+            return;
+        }
         let main = layout::axis_for_edge(effective_edge(&self.settings)).main_coordinate(mx, my);
         if has_scroll_overflow(self.live_scroll_metrics().max_scroll) {
             self.scroll_pan = Some((main, self.scroll_offset, false));
@@ -1315,14 +1346,17 @@ impl DockState {
     pub(crate) fn handle_mbutton_up(&mut self) {
         self.hide_preview_now();
         release_capture(CAP_MIDDLE);
-        if let Some(index) = self.hovered_tray_pin
-            && let Some(path) = self
-                .settings
-                .user_pinned_background_apps
-                .get(index)
-                .cloned()
-        {
-            tray::close_pinned_app(self.hwnd, &path);
+        if let Some(path) = self.pressed_middle_tray_pin.take() {
+            if self
+                .hovered_tray_pin
+                .and_then(|index| self.active_tray_pins.get(index))
+                .is_some_and(|pin| pin == &path)
+            {
+                tray::middle_click_pinned_app(&path);
+            }
+            return;
+        }
+        if self.hovered_tray_pin.is_some() {
             return;
         }
         if let Some((_, _, moved)) = self.scroll_pan.take()

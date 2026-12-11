@@ -19,7 +19,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, GetWindowThreadProcessId, IsWindow, PostMessageW, WM_CONTEXTMENU,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_USER,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_USER,
 };
 
 use crate::tray_host;
@@ -28,25 +29,40 @@ use crate::tray_host;
 mod spy;
 #[cfg(not(feature = "store"))]
 pub use spy::{
-    ReassertBudget, is_reassert_trigger, is_running, snapshot, spy_needs_raise, start, stop,
-    taskbar_generation,
+    ReassertBudget, cached_snapshot, is_reassert_trigger, is_running, observed_pin_keys, snapshot,
+    spy_needs_raise, start, stop, subscribe_updates, taskbar_generation,
 };
 
-/// Store builds never observe `Shell_NotifyIcon` traffic, so there is no live
-/// registration table: callers fall back to `NotifyIconSettings` rows and the
-/// UI Automation based [`crate::explorer_tray`] forwarding.
+/// The Store build uses Explorer UI Automation instead of the observer.
 #[cfg(feature = "store")]
-#[must_use]
-pub fn snapshot() -> Vec<LiveTrayIcon> {
-    Vec::new()
+mod store_api {
+    use super::LiveTrayIcon;
+
+    #[must_use]
+    pub fn snapshot() -> Vec<LiveTrayIcon> {
+        Vec::new()
+    }
+
+    #[must_use]
+    pub fn cached_snapshot() -> Vec<LiveTrayIcon> {
+        snapshot()
+    }
+
+    pub fn subscribe_updates(_hwnd: usize, _message: u32) {}
+
+    #[must_use]
+    pub fn observed_pin_keys() -> std::collections::HashSet<String> {
+        std::collections::HashSet::new()
+    }
+
+    #[must_use]
+    pub fn taskbar_generation() -> usize {
+        0
+    }
 }
 
-/// Store builds do not run the `Shell_TrayWnd` spy, so the generation counter is constant.
 #[cfg(feature = "store")]
-#[must_use]
-pub fn taskbar_generation() -> usize {
-    0
-}
+pub use store_api::*;
 
 /// Signature in `SHELLTRAYDATA.dwHz` sent by `shell32!Shell_NotifyIconW`.
 const SHELL_TRAY_SIGNATURE: u32 = 0x3475_3423;
@@ -81,6 +97,7 @@ const NID_OFFSET_HWND: usize = 12;
 const NID_OFFSET_UID: usize = 16;
 const NID_OFFSET_FLAGS: usize = 20;
 const NID_OFFSET_CALLBACK: usize = 24;
+const NID_OFFSET_ICON: usize = 28;
 const NID_OFFSET_TIP: usize = 32;
 const NID_TIP_CHARS: usize = 128;
 const NID_OFFSET_STATE: usize = 288;
@@ -112,6 +129,8 @@ pub struct LiveTrayIcon {
     pub version: u32,
     /// Current live tooltip text (may be transient status text).
     pub tooltip: String,
+    /// The last image submitted by the application, including transparent frames.
+    pub image: Option<crate::icon_cache::RawIcon>,
     /// Whether `NIS_HIDDEN` is set on the icon.
     pub hidden: bool,
     /// Owning process ID of `hwnd`.
@@ -150,6 +169,8 @@ pub struct ParsedTrayEvent {
     pub uid: u32,
     pub flags: u32,
     pub callback_message: Option<u32>,
+    pub icon_handle: Option<usize>,
+    pub image: Option<crate::icon_cache::RawIcon>,
     pub tooltip: Option<String>,
     pub hidden: Option<bool>,
     pub version: Option<u32>,
@@ -269,12 +290,20 @@ pub fn parse_shell_tray_data(bytes: &[u8]) -> Option<ParsedTrayEvent> {
         None
     };
 
+    let icon_handle = if flags & NIF_ICON != 0 && matches!(message, NIM_ADD | NIM_MODIFY) {
+        read_u32_le(bounded, NID_OFFSET_ICON).map(|handle| handle as i32 as isize as usize)
+    } else {
+        None
+    };
+
     Some(ParsedTrayEvent {
         message,
         hwnd: hwnd_raw,
         uid,
         flags,
         callback_message,
+        icon_handle,
+        image: None,
         tooltip,
         hidden,
         version,
@@ -286,6 +315,7 @@ pub fn parse_shell_tray_data(bytes: &[u8]) -> Option<ParsedTrayEvent> {
 #[derive(Default, Debug)]
 pub struct LiveTrayStore {
     icons: HashMap<LiveTrayKey, LiveTrayIcon>,
+    observed: std::collections::HashSet<String>,
 }
 
 impl LiveTrayStore {
@@ -301,6 +331,19 @@ impl LiveTrayStore {
         } else {
             LiveTrayKey::HwndUid(event.hwnd, event.uid)
         };
+
+        if matches!(event.message, NIM_ADD | NIM_MODIFY | NIM_DELETE) {
+            if !exe_path.is_empty() {
+                self.observed
+                    .insert(tray_host::pin_key(None, Some(&exe_path), None));
+                self.observed
+                    .insert(tray_host::pin_key(None, Some(&exe_path), Some(event.uid)));
+            }
+            if let Some(guid) = event.guid.as_deref() {
+                self.observed
+                    .insert(tray_host::pin_key(Some(guid), None, None));
+            }
+        }
 
         match event.message {
             NIM_DELETE if self.icons.remove(&key).is_none() => {
@@ -355,6 +398,7 @@ impl LiveTrayStore {
                     callback_message: 0,
                     version: 0,
                     tooltip: String::new(),
+                    image: None,
                     hidden: false,
                     pid,
                     exe_path: exe_path.clone(),
@@ -364,6 +408,9 @@ impl LiveTrayStore {
                 if event.message == NIM_ADD {
                     entry.version = 0;
                     entry.callback_message = 0;
+                    entry.image = None;
+                    entry.tooltip.clear();
+                    entry.hidden = false;
                 }
 
                 if event.hwnd != 0 {
@@ -377,6 +424,11 @@ impl LiveTrayStore {
                 }
                 if let Some(cb) = event.callback_message {
                     entry.callback_message = cb;
+                }
+                if let Some(image) = event.image
+                    && entry.image.as_ref() != Some(&image)
+                {
+                    entry.image = Some(image);
                 }
                 if let Some(tip) = event.tooltip {
                     entry.tooltip = tip;
@@ -403,6 +455,12 @@ impl LiveTrayStore {
     /// Clears all entries (used when Explorer restarts and re-emits `TaskbarCreated`).
     pub fn clear(&mut self) {
         self.icons.clear();
+        self.observed.clear();
+    }
+
+    #[must_use]
+    pub fn observed_pin_keys(&self) -> std::collections::HashSet<String> {
+        self.observed.clone()
     }
 
     /// Returns all currently visible (non-`NIS_HIDDEN`) live tray icons.
@@ -565,6 +623,36 @@ pub fn post_tray_primary_activation(
         icon,
         primary_activation_messages(icon.uid, icon.version, point, double_click),
     )
+}
+
+/// Keyboard selection uses NIN_KEYSELECT with the registered protocol.
+pub fn post_tray_keyboard_activation(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
+    let messages = if icon.version >= NOTIFYICON_VERSION_4 {
+        vec![(
+            pack_point_wparam(point),
+            pack_v4_lparam(WM_USER + 1, icon.uid),
+        )]
+    } else if icon.version >= 3 {
+        vec![(icon.uid as usize, (WM_USER + 1) as isize)]
+    } else {
+        primary_activation_messages(icon.uid, icon.version, point, false)
+    };
+    post_tray_messages(icon, messages)
+}
+
+/// Deliver a middle-click without invoking any window-management action.
+pub fn post_tray_middle_click(icon: &LiveTrayIcon, point: POINT) -> TrayContextMenuResult {
+    let messages = [WM_MBUTTONDOWN, WM_MBUTTONUP]
+        .into_iter()
+        .map(|event| {
+            if icon.version >= NOTIFYICON_VERSION_4 {
+                (pack_point_wparam(point), pack_v4_lparam(event, icon.uid))
+            } else {
+                (icon.uid as usize, event as isize)
+            }
+        })
+        .collect();
+    post_tray_messages(icon, messages)
 }
 
 fn post_tray_messages(icon: &LiveTrayIcon, messages: Vec<(usize, isize)>) -> TrayContextMenuResult {

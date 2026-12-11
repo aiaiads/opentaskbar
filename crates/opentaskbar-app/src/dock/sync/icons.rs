@@ -81,7 +81,125 @@ impl DockState {
         }
     }
 
+    /// Validate registrations and resolve missing legacy registrations off the dock thread.
+    pub(crate) fn request_tray_refresh(&mut self) {
+        if self.tray_refresh_rx.is_some() {
+            return;
+        }
+        let hwnd = self.hwnd;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let observed = crate::platform::live_tray::observed_pin_keys();
+        let pins: Vec<String> = self
+            .settings
+            .user_pinned_background_apps
+            .iter()
+            .filter(|pin| !observed.contains(&tray_host::canonical_pin_key(pin)))
+            .cloned()
+            .collect();
+        if std::thread::Builder::new()
+            .name("otb-tray-refresh".into())
+            .spawn(move || {
+                let _ = crate::platform::live_tray::snapshot();
+                let active = tray::fallback_active_pins(&pins);
+                if tx.send(active).is_ok() {
+                    // SAFETY: posting a wake-up message to the dock window.
+                    unsafe {
+                        PostMessageW(hwnd as HWND, WM_APP_ICONS, 0, 0);
+                    }
+                }
+            })
+            .is_ok()
+        {
+            self.tray_refresh_rx = Some(rx);
+        }
+    }
+
+    /// Refresh actual notification-area artwork independently of executable icons.
+    pub(crate) fn sync_live_tray_icons(&mut self) -> bool {
+        crate::platform::live_tray::subscribe_updates(self.hwnd, WM_APP_ICONS);
+        if let Some(rx) = &self.tray_refresh_rx {
+            match rx.try_recv() {
+                Ok(active) => {
+                    self.fallback_tray_pins = active;
+                    self.tray_refresh_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.tray_refresh_rx = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let icons = crate::platform::live_tray::cached_snapshot();
+        let observed = crate::platform::live_tray::observed_pin_keys();
+        let active: Vec<_> = self
+            .settings
+            .user_pinned_background_apps
+            .iter()
+            .filter(|pin| {
+                tray::live_pin_icon(&icons, pin).is_some()
+                    || (!observed.contains(&tray_host::canonical_pin_key(pin))
+                        && self.fallback_tray_pins.contains(pin))
+            })
+            .cloned()
+            .collect();
+        let mut changed = self.active_tray_pins != active;
+        if changed {
+            self.active_tray_pins = active;
+            self.hovered_tray_pin = None;
+            self.tooltip_cache = None;
+            self.rebuild_visual_tree();
+            self.sync_window_bounds();
+        }
+        let labels = self
+            .active_tray_pins
+            .iter()
+            .filter_map(|pin| {
+                let icon = tray::live_pin_icon(&icons, pin)?;
+                let label = if icon.tooltip.trim().is_empty() {
+                    tray::friendly_name(&icon.exe_path)
+                } else {
+                    icon.tooltip.clone()
+                };
+                Some((pin.clone(), label))
+            })
+            .collect();
+        if self.tray_live_labels != labels {
+            self.tray_live_labels = labels;
+            self.tooltip_cache = None;
+            changed = true;
+        }
+        for pin in self.active_tray_pins.clone() {
+            let key = tray::live_pin_surface_key(&pin);
+            let image = tray::live_pin_icon(&icons, &pin).and_then(|icon| icon.image.as_ref());
+            if let Some(image) = image {
+                if self
+                    .icon_surfaces
+                    .get(&key)
+                    .and_then(|entry| entry.raw.as_ref())
+                    == Some(image)
+                {
+                    continue;
+                }
+                if let Ok(surface) = self.dcomp.create_scaled_icon_surface(
+                    image,
+                    icon_cache::ICON_PX,
+                    icon_cache::ICON_PX,
+                ) {
+                    self.insert_loaded_icon_surface(key, surface, Some(image.clone()), 0);
+                    changed = true;
+                }
+            } else if self.icon_surfaces.remove(&key).is_some() {
+                changed = true;
+            }
+        }
+        if changed {
+            self.request_missing_icons();
+        }
+        changed
+    }
+
     pub(crate) fn request_missing_icons(&mut self) {
+        crate::platform::live_tray::subscribe_updates(self.hwnd, WM_APP_ICONS);
         let now = Instant::now();
         let mut requested: Vec<(String, Vec<String>, Option<isize>)> = Vec::with_capacity(
             self.slots.len() + self.tray_pin_visuals.len() + self.stack_visuals.len(),
@@ -112,12 +230,15 @@ impl DockState {
             }
         }
         for pin in self
-            .settings
-            .user_pinned_background_apps
+            .active_tray_pins
             .iter()
             .take(self.tray_pin_visuals.len())
         {
-            if !pin.is_empty() {
+            if !pin.is_empty()
+                && !self
+                    .icon_surfaces
+                    .contains_key(&tray::live_pin_surface_key(pin))
+            {
                 let resolved =
                     tray_host::resolve_pin_path(pin).unwrap_or_else(|| pin.trim().to_owned());
                 let mut candidates = Vec::new();

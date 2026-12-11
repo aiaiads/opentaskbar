@@ -359,21 +359,17 @@ fn normalize_guid(raw: &str) -> Option<String> {
     ))
 }
 
-/// Bir kayıtlı pin anahtarını üretir: GUID varsa `guid:<D>`, yoksa `path:<küçük yol>`.
-///
-/// `TrayPinIdentity.KeyFor` path tabanlı anahtara `|uid` ekler; burada
-/// istenen biçim korunur ve UID yalnızca `matches_pin()` içinde eski
-/// `path:<yol>|<uid>` / `path:<yol>|*` anahtarlarıyla karşılaştırmada kullanılır.
+/// Stable pin key: GUID when available, otherwise executable path and icon ID.
 pub fn pin_key(guid: Option<&str>, path: Option<&str>, uid: Option<u32>) -> String {
-    let _ = uid;
     if let Some(guid) = guid.and_then(normalize_guid) {
         return format!("guid:{guid}");
     }
-    let path = path.unwrap_or("").trim();
+    let path = path.unwrap_or("").trim().to_lowercase();
     if path.is_empty() {
         return String::new();
     }
-    format!("path:{}", path.to_lowercase())
+    let key = format!("path:{path}");
+    uid.map_or_else(|| key.clone(), |uid| format!("{key}|{uid}"))
 }
 
 /// Registry kaydının gerçek bir arka plan uygulaması olup olmadığını söyler.
@@ -449,21 +445,15 @@ pub(super) fn registry_icon_record(
     })
 }
 
-/// Her pin anahtarını tek kanonik biçime indirger.
-///
-/// - `guid:{...}` / `uid:{id}|{GUID}` -> `guid:<D>`
-/// - `path:<yol>`, eski `path:<yol>|<uid>`, `path:<yol>|*` ve **ham exe yolu**
-///   -> `path:<küçük yol>`
-/// - `shell:AppsFolder\...` gibi spec'ler aynen (küçük harf) döner; bunlar
-///   registry ikonu olmadığı için host tarafından ikon olarak host edilmez.
-///
-/// `DockSettings.user_pinned_background_apps` ham exe yolu sakladığı için ham
-/// yolun kabul edilmesi yeni pinlerin çözümlenmesini sağlar.
+/// Normalize a persistent notification icon identity. Older path-only keys
+/// remain path wildcards; explicit UIDs remain distinct.
 pub fn canonical_pin_key(raw: &str) -> String {
     let raw = raw.trim();
     if raw.is_empty() {
         return String::new();
     }
+    let lower = raw.to_lowercase();
+    let raw = lower.as_str();
     if let Some(rest) = raw.strip_prefix("guid:") {
         return normalize_guid(rest)
             .map(|guid| format!("guid:{guid}"))
@@ -486,7 +476,7 @@ pub fn canonical_pin_key(raw: &str) -> String {
         return String::new();
     }
     if path.contains('\\') || path.contains('/') {
-        format!("path:{}", path.to_lowercase())
+        pin_key(None, Some(path), key_uid(raw).flatten())
     } else {
         path.to_ascii_lowercase()
     }
@@ -544,7 +534,7 @@ pub fn matches_pin(info: &TrayIconInfo, key: &str) -> bool {
         return false;
     }
     // GUID'li ikonlar registry'den gelen path anahtarıyla da eşleşmelidir.
-    canonical.eq_ignore_ascii_case(&format!("path:{}", path.to_lowercase()))
+    canonical.eq_ignore_ascii_case(&pin_key(None, Some(path), key_uid(key).flatten()))
 }
 
 /// Bir pin anahtarını kayıtlı ikonlar içinden gerçek exe yoluna çözümler.

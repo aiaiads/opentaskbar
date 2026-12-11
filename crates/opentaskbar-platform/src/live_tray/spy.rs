@@ -260,6 +260,40 @@ struct CopyDataStruct {
 }
 
 static STORE: OnceLock<Mutex<LiveTrayStore>> = OnceLock::new();
+static UPDATE_TARGETS: OnceLock<Mutex<std::collections::HashMap<usize, u32>>> = OnceLock::new();
+
+/// Register a same-process UI window that needs to redraw live tray data.
+pub fn subscribe_updates(hwnd: usize, message: u32) {
+    UPDATE_TARGETS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(hwnd, message);
+}
+
+fn notify_updates() {
+    let Some(targets) = UPDATE_TARGETS.get() else {
+        return;
+    };
+    targets
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|hwnd, message| {
+            let mut pid = 0;
+            // SAFETY: Validate the owning process before posting to the subscribed window.
+            unsafe {
+                GetWindowThreadProcessId(*hwnd as HWND, &raw mut pid);
+                pid == std::process::id()
+                    && windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                        *hwnd as HWND,
+                        *message,
+                        0,
+                        0,
+                    ) != 0
+            }
+        });
+}
+
 static TASKBAR_GENERATION: AtomicUsize = AtomicUsize::new(0);
 static SPY_RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -337,7 +371,7 @@ unsafe extern "system" fn spy_wnd_proc(
                 let bytes = unsafe {
                     std::slice::from_raw_parts(cds.payload.cast::<u8>(), cds.size as usize)
                 };
-                if let Some(event) = parse_shell_tray_data(bytes) {
+                if let Some(mut event) = parse_shell_tray_data(bytes) {
                     let mut pid = 0u32;
                     if event.hwnd != 0 {
                         // SAFETY: Win32 validates the candidate HWND.
@@ -345,12 +379,26 @@ unsafe extern "system" fn spy_wnd_proc(
                     }
                     // Skip our own hosted pinned-tray mirror icons so we never
                     // list OpenTaskbar's own duplicate icons.
-                    if pid != std::process::id() {
+                    if pid != std::process::id() && (pid != 0 || event.guid.is_some()) {
                         let exe_path = process_image_path(pid);
+                        // The sender is still inside Shell_NotifyIcon. Read the icon
+                        // while its borrowed handle is valid; retain only owned pixels.
+                        event.image = event.icon_handle.and_then(|handle| {
+                            if handle == 0 {
+                                Some(crate::icon_cache::RawIcon {
+                                    width: 1,
+                                    height: 1,
+                                    pixels: std::sync::Arc::from([0; 4]),
+                                })
+                            } else {
+                                crate::icon_cache::tray_hicon_to_bgra(handle as _)
+                            }
+                        });
                         store()
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner)
                             .apply(event, pid, exe_path);
+                        notify_updates();
                     }
                 }
             }
@@ -390,6 +438,7 @@ unsafe extern "system" fn spy_wnd_proc(
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
+            notify_updates();
             mirror_explorer_rect(hwnd);
             // A restarted Explorer has a new PID; follow it.
             install_explorer_hooks();
@@ -638,4 +687,21 @@ pub fn snapshot() -> Vec<LiveTrayIcon> {
     let mut guard = store().lock().unwrap_or_else(PoisonError::into_inner);
     guard.prune_invalid(is_live_icon_valid);
     guard.visible_icons()
+}
+
+// Registry entries last beyond icon removal. Only use them as fallback for
+// registrations the observer has never seen during this Explorer session.
+pub fn observed_pin_keys() -> std::collections::HashSet<String> {
+    store()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .observed_pin_keys()
+}
+
+/// Render from the owned data without querying every foreign process on the UI thread.
+pub fn cached_snapshot() -> Vec<LiveTrayIcon> {
+    store()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .visible_icons()
 }

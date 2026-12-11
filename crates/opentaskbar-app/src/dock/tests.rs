@@ -592,7 +592,7 @@ fn build_slots_preserves_unified_user_order() {
 }
 
 #[test]
-fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
+fn background_pin_is_independent_of_the_application_pin() {
     let path = r"C:\Apps\Steam.exe";
     let other = r"C:\Apps\Normal.exe".to_owned();
     let mut settings = DockSettings {
@@ -603,8 +603,14 @@ fn background_pin_moves_only_the_explicitly_selected_legacy_pin() {
     update_background_pin(&mut settings, path, true);
     update_background_pin(&mut settings, &path.to_lowercase(), true);
     assert_eq!(settings.user_pinned_background_apps, [path]);
-    assert_eq!(settings.user_pinned_apps, std::slice::from_ref(&other));
-    assert_eq!(settings.pin_order.as_deref(), Some(&[other][..]));
+    assert_eq!(
+        settings.user_pinned_apps,
+        [path.to_lowercase(), other.clone()]
+    );
+    assert_eq!(
+        settings.pin_order.as_deref(),
+        Some(&[other, path.to_lowercase()][..])
+    );
 
     update_background_pin(&mut settings, &path.to_lowercase(), false);
     assert_eq!(

@@ -252,23 +252,9 @@ pub fn load_effective_pins(settings: &DockSettings) -> Vec<PinnedApp> {
     items
 }
 
-/// Canonical spec stored in `settings.user_pinned_background_apps`.
-///
-/// The rest of the dock (icon extraction, labels, opening) expects a launchable
-/// path, so a legacy `guid:` / `path:` / `path:...|uid` key is resolved back to
-/// its executable path via the registry snapshot. Everything else is stored as
-/// a trimmed path (including `shell:AppsFolder\<AUMID>` and packaged entries).
+/// Retain individual notification icon identities in the settings.
 pub fn canonical_background_pin_spec(path: &str) -> String {
-    let trimmed = path.trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    if (trimmed.starts_with("guid:") || trimmed.starts_with("path:") || trimmed.starts_with("uid:"))
-        && let Some(resolved) = crate::platform::tray_host::resolve_pin_path(trimmed)
-    {
-        return resolved;
-    }
-    trimmed.to_owned()
+    path.trim().to_owned()
 }
 
 pub fn update_background_pin(settings: &mut DockSettings, path: &str, pinned: bool) {
@@ -284,11 +270,6 @@ pub fn update_background_pin(settings: &mut DockSettings, path: &str, pinned: bo
     if pinned {
         if !settings.user_pinned_background_apps.iter().any(matches) {
             settings.user_pinned_background_apps.push(canonical.clone());
-        }
-        // Older Rust builds stored background pins as ordinary executable pins.
-        settings.user_pinned_apps.retain(|entry| !matches(entry));
-        if let Some(order) = &mut settings.pin_order {
-            order.retain(|entry| !matches(entry));
         }
     } else {
         settings

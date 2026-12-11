@@ -16,7 +16,7 @@ fn pin_key_prefers_canonical_guid() {
 fn pin_key_falls_back_to_lowercase_path() {
     assert_eq!(
         pin_key(None, Some(r"C:\Apps\Tray.EXE"), Some(7)),
-        r"path:c:\apps\tray.exe"
+        r"path:c:\apps\tray.exe|7"
     );
     assert_eq!(pin_key(None, None, None), "");
     assert_eq!(
@@ -194,7 +194,10 @@ fn canonical_pin_key_unifies_raw_paths_and_legacy_keys() {
     let expected = r"path:c:\apps\tray.exe";
     assert_eq!(canonical_pin_key(r"C:\Apps\Tray.EXE"), expected);
     assert_eq!(canonical_pin_key(r"path:C:\Apps\Tray.exe"), expected);
-    assert_eq!(canonical_pin_key(r"path:c:\apps\tray.exe|7"), expected);
+    assert_eq!(
+        canonical_pin_key(r"path:c:\apps\tray.exe|7"),
+        r"path:c:\apps\tray.exe|7"
+    );
     assert_eq!(canonical_pin_key(r"path:c:\apps\tray.exe|*"), expected);
     assert_eq!(
         canonical_pin_key(&format!("uid:7|{{{GUID}}}")),
@@ -219,7 +222,7 @@ fn new_raw_path_pin_resolves_to_its_hosted_icon() {
         r"C:\Apps\Tray.exe",
         r"c:\apps\TRAY.exe"
     ));
-    assert!(pin_keys_equal(
+    assert!(!pin_keys_equal(
         r"path:c:\apps\tray.exe|9",
         r"C:\Apps\Tray.exe"
     ));
