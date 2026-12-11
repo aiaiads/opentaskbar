@@ -1279,7 +1279,7 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
         .insert("storage".to_owned(), WidgetDensityMode::Compact);
     assert_eq!(
         runtime.widget_width_dips_with_settings("weather", &settings),
-        152.0
+        120.0
     );
     assert!(runtime.widget_width_dips_with_settings("storage", &settings) < full_storage);
     let WidgetChipSpec::Storage { drives } = runtime.chip_spec("storage", &settings, true) else {
@@ -1353,6 +1353,34 @@ fn widget_width_applies_density_without_preview_floor() {
 }
 
 #[test]
+fn weather_icon_only_switch_is_independent_of_density() {
+    let runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    for (density_mode, normal_width) in [
+        (WidgetDensityMode::Full, 196.0),
+        (WidgetDensityMode::Compact, 120.0),
+    ] {
+        settings.global_widget_density = density_mode;
+        let density = opentaskbar_core::settings::widget_density_for(&settings, "weather");
+        for (icon_only, expected) in [(false, normal_width), (true, 90.0), (false, normal_width)] {
+            set_setting(
+                &mut settings,
+                "WeatherCompactMode",
+                serde_json::json!(icon_only),
+            );
+            assert_eq!(
+                runtime.widget_width_dips_for_density("weather", &settings, density),
+                expected
+            );
+            assert!(matches!(
+                runtime.chip_spec("weather", &settings, true),
+                WidgetChipSpec::Weather { icon_only: actual, .. } if actual == icon_only
+            ));
+        }
+    }
+}
+
+#[test]
 fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
     let runtime = WidgetRuntime::default();
     let settings = DockSettings {
@@ -1361,9 +1389,9 @@ fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
     };
 
     for (id, expected) in [
-        ("weather", 152.0_f32),
+        ("weather", 120.0_f32),
         ("prayer", 90.0_f32),
-        ("netspeed", 96.0_f32),
+        ("netspeed", 88.0_f32),
     ] {
         let density = opentaskbar_core::settings::widget_density_for(&settings, id);
         let width = runtime.widget_width_dips_for_density(id, &settings, density);

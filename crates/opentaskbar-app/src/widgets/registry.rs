@@ -1172,18 +1172,27 @@ pub fn clock_width_dips(settings: &DockSettings) -> f32 {
     }
 }
 
-/// Dynamic Weather chip width (`196` full with Hi/Lo range, `152` compact).
+/// Dynamic Weather chip width (`196` full with Hi/Lo range, `120` compact).
 pub fn weather_width_dips(compact: bool) -> f32 {
-    if compact { 152.0 } else { 196.0 }
+    if compact { 120.0 } else { 196.0 }
 }
 
-/// Whether the Weather chip uses its compact 152 DIP layout. The per-widget switch
-/// and the shared density setting both feed this one decision, matching the dock.
+/// The dedicated weather switch hides the place, condition and daily range.
 #[must_use]
-pub fn weather_compact(settings: &DockSettings) -> bool {
+pub fn weather_icon_only(settings: &DockSettings) -> bool {
     setting_bool(settings, "WeatherCompactMode", false)
-        || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
-            == opentaskbar_core::settings::WidgetDensityMode::Compact
+}
+
+/// Resolve the icon-only switch independently of the shared widget density.
+pub fn weather_width_dips_for(settings: &DockSettings) -> f32 {
+    if weather_icon_only(settings) {
+        90.0
+    } else {
+        weather_width_dips(
+            opentaskbar_core::settings::resolve_widget_density(settings, "weather")
+                == opentaskbar_core::settings::WidgetDensityMode::Compact,
+        )
+    }
 }
 
 /// Weather chips only have room for the Hi/Lo range at the full 196 DIP layout.
@@ -1201,9 +1210,9 @@ pub fn netspeed_compact(settings: &DockSettings) -> bool {
             == opentaskbar_core::settings::WidgetDensityMode::Compact
 }
 
-/// Dynamic Net Speed chip width (`156` with the sparkline lanes, `96` compact speeds only).
+/// Dynamic Net Speed chip width (`156` with the sparkline lanes, `88` compact speeds only).
 pub fn netspeed_width_dips(compact: bool) -> f32 {
-    if compact { 96.0 } else { 156.0 }
+    if compact { 88.0 } else { 156.0 }
 }
 
 /// Dynamic Brightness chip width (`84` with percentage readout, `48` icon-only sun pill).
