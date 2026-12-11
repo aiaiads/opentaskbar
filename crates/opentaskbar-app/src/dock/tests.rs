@@ -2495,7 +2495,10 @@ fn burn_in_shift_cycles_one_pixel_steps_only_when_enabled() {
 fn shrink_priority_compacts_lowest_priority_widgets_first() {
     let widths = [("clock", 120.0), ("media", 314.0), ("weather", 168.0)];
     assert_eq!(widget_shrink_factors(&widths, 0.0, 0, 1.0, 0.0).len(), 0);
-    assert_eq!(widget_shrink_factors(&widths, f32::NAN, 0, 1.0, 0.0).len(), 0);
+    assert_eq!(
+        widget_shrink_factors(&widths, f32::NAN, 0, 1.0, 0.0).len(),
+        0
+    );
     // A small overflow compacts only Media (priority 10) at the 0.84 scale.
     let small = widget_shrink_factors(&widths, 20.0, 0, 1.0, 0.0);
     assert_eq!(small.len(), 1);
