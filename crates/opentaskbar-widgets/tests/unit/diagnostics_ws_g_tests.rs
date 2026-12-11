@@ -38,10 +38,10 @@ fn rollback_is_dropped_when_a_session_is_released() {
     reg.attach(3, session(10, "spotify", 0.4));
     assert!(reg.begin_volume_change(3, 0.9).is_some());
     assert!(reg.release(3));
-    assert_eq!(reg.rollbacks.len(), 0);
+    assert!(reg.rollbacks.is_empty());
     // Reattaching a new session must not inherit the stale rollback.
     reg.attach(3, session(11, "chrome", 0.2));
-    assert_eq!(reg.rollbacks.len(), 0);
+    assert!(reg.rollbacks.is_empty());
     assert_eq!(reg.finish_volume_change(3, true), None);
 }
 

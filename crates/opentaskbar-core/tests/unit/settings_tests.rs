@@ -111,7 +111,7 @@ fn defaults_match_reference() {
     assert!(!s.ambient_mode_enabled);
     assert_eq!(s.animation_fps_cap, 0);
     assert!(s.command_palette_compat_enabled);
-    assert_eq!(s.validate().len(), 0, "{:?}", s.validate());
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn oled_settings_round_trip_with_reference_names() {
     ] {
         assert!(back.get(key).is_some(), "missing serialized key {key}");
     }
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
 
 #[test]
@@ -415,7 +415,7 @@ fn out_of_range_surface_opacities_are_clamped_on_load_not_rejected() {
     assert_eq!(loaded.settings_opacity, 1.0);
     // The rest of the file survives: one out-of-range value must not brick it.
     assert_eq!(loaded.language, "de-DE");
-    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -499,7 +499,7 @@ fn disabled_hotkey_values_survive_load_validate_and_save_round_trip() {
         save_to(&path, &loaded).unwrap();
         let reloaded = load_from(&path);
         assert_eq!(reloaded.custom_launcher_hotkey.as_deref(), Some(value));
-        assert_eq!(reloaded.validate().len(), 0, "{value}");
+        assert!(reloaded.validate().is_empty(), "{value}");
     }
     let _ = fs::remove_dir_all(&dir);
 }
@@ -533,7 +533,7 @@ fn oversized_flag_numbers_do_not_truncate_into_valid_bits() {
         "a u64 overflow must not truncate to the Claude bit: {:?}",
         settings.enabled_widgets
     );
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 }
 
 #[test]
@@ -938,8 +938,8 @@ fn save_writes_reference_aliases_next_to_canonical_keys() {
         settings.user_pinned_background_apps
     );
     assert_eq!(loaded.profiles[0].enabled_widgets, ["Clock"]);
-    assert_eq!(loaded.extra.len(), 0, "aliases must not leak into extra");
-    assert_eq!(loaded.profiles[0].extra.len(), 0);
+    assert!(loaded.extra.is_empty(), "aliases must not leak into extra");
+    assert!(loaded.profiles[0].extra.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -991,14 +991,14 @@ fn save_canonicalizes_repairable_settings_before_validating() {
         )]),
         ..DockSettings::default()
     };
-    assert_ne!(settings.validate().len(), 0, "raw spellings are invalid");
+    assert!(!settings.validate().is_empty(), "raw spellings are invalid");
     // The caller did not canonicalize; save must do it before checking validity.
     save_to(&path, &settings).unwrap();
     settings.canonicalize_widget_keys();
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     let loaded = load_from(&path);
-    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
     assert_eq!(loaded.enabled_widgets, ["SystemStats"]);
     assert_eq!(loaded.installed_widgets, ["SystemStats"]);
     assert_eq!(
@@ -1038,11 +1038,11 @@ fn island_limits_are_not_tied_to_the_catalog_card_count() {
         )]),
         ..DockSettings::default()
     };
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     settings
         .dynamic_island_placements
         .insert("Clock".to_owned(), "*".to_owned());
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     let mut too_many = settings.clone();
     for index in 0..=MAX_ISLAND_PLACEMENTS {
@@ -1117,7 +1117,7 @@ fn invalid_backups_are_pruned_to_a_bounded_count() {
         "expected at most 5 retained backups, got {}: {backups:?}",
         backups.len()
     );
-    assert_ne!(backups.len(), 0);
+    assert!(!backups.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1178,7 +1178,7 @@ fn conflicting_aliases_prefer_the_reference_spelling() {
     assert!(!loaded.focus_mode);
     assert!(!loaded.dynamic_island_enable);
     assert_eq!(loaded.profiles[0].enabled_widgets, ["Weather", "Focus"]);
-    assert_eq!(loaded.extra.len(), 0, "aliases must not leak into extra");
+    assert!(loaded.extra.is_empty(), "aliases must not leak into extra");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1241,7 +1241,7 @@ fn profile_names_dedupe_with_current_culture_rules() {
         profiles: vec![profile("i"), profile("İ")],
         ..DockSettings::default()
     };
-    assert_eq!(en.validate().len(), 0, "{:?}", en.validate());
+    assert!(en.validate().is_empty(), "{:?}", en.validate());
     let en = DockSettings {
         language: "en-US".to_owned(),
         profiles: vec![profile("I"), profile("ı")],
@@ -1371,7 +1371,7 @@ fn legacy_surface_opacity_is_migrated_once_and_dropped() {
     assert!((loaded.widget_opacity - 0.75).abs() < f64::EPSILON);
     assert!((loaded.settings_opacity - 0.75).abs() < f64::EPSILON);
     assert!(!loaded.extra.contains_key("SurfaceOpacity"));
-    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
     save_to(&path, &loaded).unwrap();
     let raw = fs::read_to_string(&path).unwrap();
     assert!(!raw.contains("\"SurfaceOpacity\""), "{raw}");
@@ -1381,7 +1381,7 @@ fn legacy_surface_opacity_is_migrated_once_and_dropped() {
     let loaded = load_from(&path);
     assert!((loaded.dock_opacity - 0.9).abs() < f64::EPSILON);
     assert!(!loaded.extra.contains_key("SurfaceOpacity"));
-    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
 
     // A stale invalid extra["SurfaceOpacity"] is stripped during canonicalization so saves succeed.
     let mut stale = DockSettings::default();
@@ -1430,7 +1430,7 @@ fn legacy_file_with_retired_typed_and_extra_keys_still_loads() {
 
     let loaded = load_from(&path);
     assert_eq!(loaded.position, DockPosition::Left);
-    assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+    assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
     for key in RETIRED_SETTINGS_KEYS {
         assert!(
             !loaded.extra.contains_key(key),
@@ -1489,7 +1489,7 @@ fn concurrent_save_and_try_load_stress_has_zero_errors() {
         while !reader_done.load(Ordering::Acquire) || reads < 10 {
             let loaded =
                 try_load_from(&reader_path).expect("concurrent try_load_from must never fail");
-            assert_eq!(loaded.validate().len(), 0, "{:?}", loaded.validate());
+            assert!(loaded.validate().is_empty(), "{:?}", loaded.validate());
             reads += 1;
         }
         reads
@@ -1520,7 +1520,7 @@ fn concurrent_save_and_try_load_stress_has_zero_errors() {
                 .starts_with("settings.json.")
         })
         .collect();
-    assert_eq!(leftovers.len(), 0, "leftover tmp files: {leftovers:?}");
+    assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1562,7 +1562,7 @@ fn extra_backed_dynamic_island_and_widget_helpers_round_trip() {
     assert!(!reloaded.dynamic_island_show_focus_widgets());
     assert_eq!(reloaded.shrink_priority_bias(), 3);
     assert_eq!(reloaded.countdown_default_minutes(), 25);
-    assert_eq!(reloaded.validate().len(), 0, "{:?}", reloaded.validate());
+    assert!(reloaded.validate().is_empty(), "{:?}", reloaded.validate());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -1789,7 +1789,7 @@ fn social_youtube_widget_settings_default_empty_canonicalize_and_validate() {
 
     s.set_widget_enabled("social_youtube", true);
     s.youtube_channel_id = "@OpenTaskbar".to_owned();
-    assert_eq!(s.validate().len(), 0, "{:?}", s.validate());
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
 
     let encoded = serde_json::to_value(&s).unwrap();
     assert_eq!(encoded["YoutubeChannelId"], "@OpenTaskbar");
@@ -2096,7 +2096,7 @@ fn extra_backed_feature_settings_defaults_clamping_and_round_trip() {
         "Razer".to_owned(),
     ]);
 
-    assert_eq!(s.validate().len(), 0, "{:?}", s.validate());
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
     save_to(&path, &s).unwrap();
 
     let reloaded = try_load_from(&path).unwrap();
@@ -2304,13 +2304,13 @@ fn detect_hotkey_conflicts_catches_collisions_across_all_three_slots() {
             .extra_hotkey_binding("IslandToggleHotkey")
             .is_none()
     );
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     settings.set_island_toggle_hotkey("Esc".to_owned());
-    assert_eq!(settings.detect_hotkey_conflicts().len(), 0);
+    assert!(settings.detect_hotkey_conflicts().is_empty());
     settings.set_island_toggle_hotkey("Backspace".to_owned());
-    assert_eq!(settings.detect_hotkey_conflicts().len(), 0);
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.detect_hotkey_conflicts().is_empty());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     // Invalid non-empty extra hotkeys are rejected by validate().
     settings.set_island_toggle_hotkey("not a hotkey".to_owned());

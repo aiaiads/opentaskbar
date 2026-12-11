@@ -42,7 +42,7 @@ fn match_keys_normalize_and_drop_generic_or_duplicate_labels() {
     assert_eq!(keys.names, vec!["steam".to_owned()]);
 
     let generic = MatchKeys::new(&target(Some("ok"), "Go", r"C:\x\ab.exe"));
-    assert_eq!(generic.len(), 0, "short generic Latin labels never match");
+    assert!(generic.is_empty(), "short generic Latin labels never match");
 }
 
 #[test]

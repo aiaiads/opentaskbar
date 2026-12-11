@@ -1472,7 +1472,7 @@ fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
     for id in builtins {
         let spec = runtime.island_detail_spec(id, &settings);
         assert_eq!(spec.widget_id, id);
-        assert_ne!(spec.title.trim().len(), 0, "empty title for {id}");
+        assert!(!spec.title.trim().is_empty(), "empty title for {id}");
         assert!(
             !spec.title.starts_with("aiusage_"),
             "title for {id} must be localized, got {}",
@@ -1491,7 +1491,7 @@ fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
                 "prayer must expose 1 primary action (Choose a city / Refresh)"
             );
         } else {
-            assert_ne!(spec.rows.len(), 0, "rows must not be empty for {id}");
+            assert!(!spec.rows.is_empty(), "rows must not be empty for {id}");
         }
         let max_rows = if id == "prayer" { 6 } else { 4 };
         assert!(spec.rows.len() <= max_rows, "too many rows for {id}");

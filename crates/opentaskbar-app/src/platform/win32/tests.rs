@@ -48,7 +48,7 @@ fn jump_list_cache_discards_entries_from_an_old_taskbar_generation() {
 
     invalidate_stale_jump_lists(&mut cache, 8);
 
-    assert_eq!(cache.len(), 0);
+    assert!(cache.is_empty());
 }
 
 #[test]
@@ -664,7 +664,7 @@ fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
     // Running & unpinned with no app-specific items: top is empty, bottom has exact 6 items.
     let (top_empty, bottom_running) =
         build_app_context_menu_sections(Vec::new(), Vec::new(), false, true, false);
-    assert_eq!(top_empty.len(), 0);
+    assert!(top_empty.is_empty());
     let bottom_ids: Vec<u32> = bottom_running
         .iter()
         .map(|entry| match entry {

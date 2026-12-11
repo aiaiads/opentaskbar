@@ -106,7 +106,7 @@ fn all_ninety_four_lucide_paths_parse_cleanly() {
         assert!(path.len() > 8, "empty Lucide path {name}");
         let (_, ops, consumed) = crate::design::brand_paths::parse_stream_geometry(path);
         assert_eq!(consumed, path.len(), "parser stopped early for {name}");
-        assert_ne!(ops.len(), 0, "no draw operations for {name}");
+        assert!(!ops.is_empty(), "no draw operations for {name}");
     }
     assert!(lucide("IconWifi").unwrap().contains("14.08"));
     assert!(lucide("IconPlayFill").unwrap().starts_with('M'));

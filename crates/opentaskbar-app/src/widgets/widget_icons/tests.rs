@@ -157,5 +157,5 @@ fn invalidate_drops_cached_resolutions() {
     );
     assert!(ICON_CACHE.read().unwrap().contains_key("probe"));
     invalidate();
-    assert_eq!(ICON_CACHE.read().unwrap().len(), 0);
+    assert!(ICON_CACHE.read().unwrap().is_empty());
 }

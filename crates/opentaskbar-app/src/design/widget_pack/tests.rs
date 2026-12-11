@@ -108,7 +108,7 @@ fn block_comments_are_stripped_without_touching_string_literals() {
     .unwrap();
     assert_eq!(manifest.tokens.len(), 2);
     let resolved = resolve_widget_tokens(&manifest, AppTheme::Dark, |_| None);
-    assert_eq!(resolved.problems.len(), 0, "{:?}", resolved.problems);
+    assert!(resolved.problems.is_empty(), "{:?}", resolved.problems);
     assert_eq!(
         resolved.tokens.get("WidgetAccent"),
         Some(&TokenValue::Solid(Rgba::from_rgb(0x12, 0xAB, 0x34)))
