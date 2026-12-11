@@ -86,7 +86,7 @@ jobs:
           SHA: ${{ github.sha }}
           REQUIRED_CHECK: Build & Test (Windows x64)
         run: |
-          branches=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/branches-where-head?per_page=100" --jq '.[].name')
+          branches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/branches-where-head?per_page=100" --jq '.[].name')
           if ! printf '%s\n' "$branches" | grep -Fxq master; then
             echo "::error::Release commit $SHA is not on master (branches containing it: ${branches:-none})" >&2
             exit 1
@@ -101,8 +101,10 @@ jobs:
             echo "::error::Required packaging input missing directory: packaging/msi/localization" >&2
             exit 1
           fi
+          # filter=latest: only the newest attempt of each check counts, so a
+          # green first attempt cannot mask a failed re-run of the same name.
           runs_file=$(mktemp)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+          gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100&filter=latest" \
             --jq '.check_runs[] | "\(.name)\t\(.status)\t\(.conclusion // "")"' > "$runs_file"
           echo "Check runs for $SHA:"
           grep -F "$REQUIRED_CHECK" "$runs_file" || echo "(required check not reported yet)"
