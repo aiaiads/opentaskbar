@@ -1345,14 +1345,14 @@ impl DynamicIslandWindow {
         let hwnd = self.hwnd as HWND;
         // SAFETY: `self.hwnd` is this island's live window on the UI thread.
         unsafe {
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
             let next_ex = if focused {
-                ex & !(WS_EX_NOACTIVATE as isize)
+                ex & !WS_EX_NOACTIVATE
             } else {
-                ex | (WS_EX_NOACTIVATE as isize)
+                ex | WS_EX_NOACTIVATE
             };
             if next_ex != ex {
-                set_window_long_ptr(hwnd, GWL_EXSTYLE, next_ex);
+                set_window_long_ptr(hwnd, GWL_EXSTYLE, next_ex as isize);
             }
             if focused {
                 let _ = SetForegroundWindow(hwnd);
