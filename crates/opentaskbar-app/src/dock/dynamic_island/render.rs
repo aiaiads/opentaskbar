@@ -142,6 +142,7 @@ impl DynamicIslandWindow {
             monitor,
             all_monitors: all_monitors.to_vec(),
             settings: settings.clone(),
+            settings_baseline: settings.clone(),
             is_dark,
             reload_msg,
             runtime,
@@ -277,6 +278,7 @@ impl DynamicIslandWindow {
         is_dark: bool,
     ) {
         self.settings = settings.clone();
+        self.settings_baseline = settings.clone();
         self.is_dark = is_dark;
         self.scale = settings.dynamic_island_scale();
         self.idle_mode = settings.dynamic_island_idle_mode();

@@ -457,6 +457,10 @@ pub struct DynamicIslandWindow {
     pub(crate) monitor: MonitorInfo,
     pub(crate) all_monitors: Vec<MonitorInfo>,
     pub(crate) settings: DockSettings,
+    /// Last island-known persisted snapshot; the 3-way merge baseline for
+    /// island-originated saves so a concurrent Settings edit is kept
+    /// instead of overwritten (same contract as the dock's baseline).
+    pub(crate) settings_baseline: DockSettings,
     pub(crate) is_dark: bool,
     pub(crate) reload_msg: u32,
     pub(crate) runtime: SharedRuntime,
