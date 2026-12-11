@@ -231,7 +231,7 @@ fn clipboard_history_requires_consent_and_filters_saved_entries() {
     assert!(paused.blocks.iter().any(|block| matches!(
         block,
         FlyoutBlock::ButtonBar(buttons)
-            if buttons.iter().any(|(id, _, _)| *id == CLIPBOARD_ENABLE_ID)
+            if buttons.iter().any(|button| button.id == CLIPBOARD_ENABLE_ID)
     )));
     assert!(
         !paused
@@ -282,7 +282,7 @@ fn clipboard_history_requires_consent_and_filters_saved_entries() {
     assert!(confirm.blocks.iter().any(|block| matches!(
         block,
         FlyoutBlock::ButtonBar(buttons)
-            if buttons.iter().any(|(id, _, _)| *id == CLIPBOARD_CANCEL_CLEAR_ID)
+            if buttons.iter().any(|button| button.id == CLIPBOARD_CANCEL_CLEAR_ID)
     )));
 
     drop(fs::remove_dir_all(

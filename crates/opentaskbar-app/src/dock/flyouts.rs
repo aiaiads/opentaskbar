@@ -10,6 +10,7 @@
 )]
 use crate::design::spatial_glass::GlassRect;
 use crate::dock::*;
+use crate::ui::flyout::FlyoutButton;
 use opentaskbar_core::settings::DockShellStyle;
 
 /// Resolved binding for one mosaic member icon: `(cache key, glyph surface,
