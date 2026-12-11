@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "Type a district or neighbourhood for a more precise forecast in a large city."
   },
   "other": {
+    "WorldClockRelativeHours": "{0} h",
+    "ClipboardCopied": "Copied",
     "StackShowContents": "Show contents",
     "ReplaceWindowsTaskbar": "Replace the Windows taskbar",
     "TaskViewButtonColor": "Task View icon color",
@@ -1000,6 +1002,7 @@
     "TwitchFollowers": "{0} followers"
   },
   "widgets": {
+    "IslandDoNotDisturb": "Do not disturb",
     "CalendarAddNote": "Add note",
     "CalendarMonthDayFormat": "{0} {1}",
     "CalendarMonthYearFormat": "{0} {1}",
@@ -1816,6 +1819,10 @@
     "AwakeKeepDisplayDesc": "Also keep the screen on while a session is running",
     "AwakeSystemOnly": "System only",
     "AwakeMiddleClickHint": "Middle-click the widget to turn Keep Awake on or off.",
+    "AwakeEndsAt": "Ends {0}",
+    "AwakeIndefiniteShort": "No limit",
+    "AwakeKeepDisplayToo": "Keep the screen on too",
+    "IslandSubmitEnter": "Enter",
     "WidgetStickyNotes": "Sticky Notes",
     "DeveloperOpenIssues": "Open issues",
     "DeveloperNoOpenPrs": "No open pull requests",

@@ -557,8 +557,7 @@ impl DockState {
                 1.0
             };
             let pt = if self
-                .settings
-                .user_pinned_background_apps
+                .active_tray_pins
                 .get(idx)
                 .is_some_and(|p| self.pressed_tray_pin.as_deref() == Some(p.as_str()))
             {
@@ -804,7 +803,8 @@ impl DockState {
         }
 
         self.pill_scroll_container.add_child(&self.widget_divider);
-        let count = visible_tray_pin_count(&self.settings, self.slots.len(), self.mon_w_dips());
+        let count = visible_tray_pin_count(&self.settings, self.slots.len(), self.mon_w_dips())
+            .min(self.active_tray_pins.len());
         self.tray_pin_visuals.truncate(count);
         if self.hovered_tray_pin.is_some_and(|index| index >= count) {
             self.hovered_tray_pin = None;
@@ -1948,25 +1948,29 @@ impl DockState {
             self.keyboard_focus_pill_node.hide();
             return;
         };
-        let Some(cell) = cells.iter().find(|cell| {
-            cell.token == token
-                && match cell.item {
-                    layout::ContentItem::App(index) => {
-                        self.slots.get(index).is_some_and(|slot| !slot.is_exiting())
+        let (item, rect, slide_x) = if let Some(rect) = self.tray_keyboard_rect() {
+            (layout::ContentItem::Tray, rect, 0.0)
+        } else {
+            let Some(cell) = cells.iter().find(|cell| {
+                cell.token == token
+                    && match cell.item {
+                        layout::ContentItem::App(index) => {
+                            self.slots.get(index).is_some_and(|slot| !slot.is_exiting())
+                        }
+                        layout::ContentItem::Stack(index) => index < self.stack_visuals.len(),
+                        layout::ContentItem::Widget(index) => index < self.widget_visuals.len(),
+                        layout::ContentItem::Start | layout::ContentItem::Tray => false,
                     }
-                    layout::ContentItem::Stack(index) => index < self.stack_visuals.len(),
-                    layout::ContentItem::Widget(index) => index < self.widget_visuals.len(),
-                    layout::ContentItem::Start | layout::ContentItem::Tray => false,
-                }
-        }) else {
-            self.keyboard_focus = None;
-            self.keyboard_hovered_app = None;
-            self.keyboard_focus_scroll_node.hide();
-            self.keyboard_focus_pill_node.hide();
-            return;
+            }) else {
+                self.keyboard_focus = None;
+                self.keyboard_hovered_app = None;
+                self.keyboard_focus_scroll_node.hide();
+                self.keyboard_focus_pill_node.hide();
+                return;
+            };
+            (cell.item, cell.rect, self.content_item_slide_x(cell.item))
         };
-        let slide_x = self.content_item_slide_x(cell.item);
-        let (left, top, right, bottom) = cell.rect;
+        let (left, top, right, bottom) = rect;
         let (left, right) = (left + slide_x, right + slide_x);
         let color = design::active_palette(self.is_dark).selected_stroke;
         let margin_px = (layout::KEYBOARD_FOCUS_MARGIN_DIPS * dpi).ceil().max(2.0) as u32;
@@ -2018,7 +2022,7 @@ impl DockState {
         };
         let x_px = (left * dpi).round() - margin_px as f32;
         let y_px = (top * dpi).round() - margin_px as f32;
-        match cell.item {
+        match item {
             layout::ContentItem::App(_) | layout::ContentItem::Stack(_) => {
                 self.keyboard_focus_pill_node.hide();
                 self.keyboard_focus_scroll_node
@@ -2026,14 +2030,14 @@ impl DockState {
                 self.keyboard_focus_scroll_node
                     .set_transform(1.0, 1.0, x_px, y_px);
             }
-            layout::ContentItem::Widget(_) => {
+            layout::ContentItem::Widget(_) | layout::ContentItem::Tray => {
                 self.keyboard_focus_scroll_node.hide();
                 self.keyboard_focus_pill_node
                     .set_content(Some(&surface.surface));
                 self.keyboard_focus_pill_node
                     .set_transform(1.0, 1.0, x_px, y_px);
             }
-            layout::ContentItem::Start | layout::ContentItem::Tray => {
+            layout::ContentItem::Start => {
                 self.keyboard_focus_scroll_node.hide();
                 self.keyboard_focus_pill_node.hide();
             }

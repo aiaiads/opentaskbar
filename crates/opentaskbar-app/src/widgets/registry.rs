@@ -1031,10 +1031,17 @@ pub fn canonical_widget_id(id: &str) -> &str {
     // Reference writes `AiUsageClaude` / `KeyboardLayout` while the catalog uses
     // `aiusage_claude` / `keyboard`; ignore word separators so both spellings
     // resolve to the same card. Only catalog IDs participate, exactly as before.
-    BUILTINS
-        .iter()
-        .find(|w| eq_compact_id(w.id, id))
-        .map_or(id, |w| w.id)
+    if let Some(w) = BUILTINS.iter().find(|w| eq_compact_id(w.id, id)) {
+        return w.id;
+    }
+    // Dynamic Island instances such as `worldclock@tokyo` belong to their widget.
+    if let (base, Some(_)) = super::island_productivity::split_instance(id) {
+        let canonical = canonical_widget_id(base);
+        if let Some(w) = BUILTINS.iter().find(|w| w.id == canonical) {
+            return w.id;
+        }
+    }
+    id
 }
 
 /// The single ID lookup used by names, flyout gates, options and hardware gating.

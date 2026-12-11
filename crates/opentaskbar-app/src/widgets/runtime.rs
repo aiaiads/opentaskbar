@@ -15,6 +15,10 @@ use std::time::SystemTime;
 
 use crate::widgets::*;
 
+/// Builds the current chip spec of a widget id (see
+/// [`WidgetRuntime::background_refresh`]).
+pub type ChipSpecSource<'a> = dyn Fn(&str) -> WidgetChipSpec + 'a;
+
 /// `StopwatchWidget` centisecond display: `mm:ss.cc`.
 pub fn format_mm_ss_cs(total_secs: u64, centis: u32) -> String {
     format!(
@@ -658,6 +662,9 @@ impl WidgetRuntime {
                 mask |= bit;
             }
         }
+        if super::stock_market::island_stock_list_enabled(settings) {
+            mask |= REL_STOCK_MARKET;
+        }
         // The provider chips share one grouped bit, so the per-provider lookups only run
         // when at least one provider is enabled.
         if telemetry::AI_PROVIDERS
@@ -1151,6 +1158,28 @@ impl WidgetRuntime {
         }
     }
 
+    /// The dock's once-a-second refresh while a widget flyout holds this
+    /// runtime: polls as the dock's own timer would, then hands every chip's
+    /// fresh spec to `refresh_all`. The flyout of `open_id` keeps sampling its
+    /// own readings, so the poll leaves those out.
+    pub(crate) fn background_refresh(
+        &mut self,
+        open_id: &str,
+        settings: &DockSettings,
+        is_dark: bool,
+        refresh_all: &mut dyn FnMut(&ChipSpecSource<'_>),
+    ) {
+        self.flyout_samples_widget = match open_id {
+            "stats" => Some("stats"),
+            "netspeed" => Some("netspeed"),
+            _ => None,
+        };
+        self.tick(settings);
+        self.flyout_samples_widget = None;
+        let runtime = &*self;
+        refresh_all(&|id| runtime.chip_spec(id, settings, is_dark));
+    }
+
     pub fn tick(&mut self, settings: &DockSettings) {
         self.tick_timers(settings);
         self.show_due_reminders(settings);
@@ -1258,7 +1287,7 @@ impl WidgetRuntime {
             }
         }
 
-        if settings.is_widget_enabled("stats") {
+        if settings.is_widget_enabled("stats") && self.flyout_samples_widget != Some("stats") {
             self.sample_stats(settings, now);
         }
         if settings.is_widget_enabled("audio")
@@ -1309,7 +1338,8 @@ impl WidgetRuntime {
                 let _ = self.current_lyric_line(settings);
             }
         }
-        if settings.is_widget_enabled("netspeed") {
+        if settings.is_widget_enabled("netspeed") && self.flyout_samples_widget != Some("netspeed")
+        {
             self.sample_net_speed();
             self.speedtest.poll();
             self.net_monitor.sync(
@@ -1373,9 +1403,12 @@ impl WidgetRuntime {
                 settings.crypto_refresh_minutes(),
                 settings.crypto_period_hours(),
                 false,
+                crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
             );
         }
-        if settings.is_widget_enabled("stockmarket") {
+        if settings.is_widget_enabled("stockmarket")
+            || super::stock_market::island_stock_list_enabled(settings)
+        {
             let symbol = settings.stock_market_symbol();
             let default_period = settings.stock_market_period();
             let period = self.stock_market.lock().map_or(default_period, |cache| {
@@ -1392,6 +1425,7 @@ impl WidgetRuntime {
                 settings.stock_market_refresh_minutes(),
                 period,
                 false,
+                crate::widgets::stock_market::island_stock_list_enabled(settings),
             );
         }
         if settings.is_widget_enabled("gitstatus") {
@@ -2375,16 +2409,24 @@ impl WidgetRuntime {
     /// Requests a background top-process refresh at most once per interval / while one is
     /// running.
     pub(crate) fn sample_top_processes_async(&mut self, now: Instant) {
+        // The expanded island Stats card refreshes like an open flyout while it is shown.
+        let watched = self.stats_flyout_open()
+            || self
+                .stats_island_seen
+                .is_some_and(|seen| now.saturating_duration_since(seen) < Duration::from_secs(10));
         // TTL gate first: it is a pure read. Checking it after the `swap` leaked
         // `in_flight = true` on the early-return path and wedged the sweep forever.
-        if self.last_stats_top.is_some_and(|t| {
-            now.duration_since(t) < Self::stats_top_process_interval(self.stats_flyout_open())
-        }) || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
+        if self
+            .last_stats_top
+            .is_some_and(|t| now.duration_since(t) < Self::stats_top_process_interval(watched))
+            || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
         {
             return;
         }
         self.last_stats_top = Some(now);
         let shared = Arc::clone(&self.stats_top);
+        let shared_cpu = Arc::clone(&self.stats_top_cpu);
+        let baseline = Arc::clone(&self.stats_cpu_baseline);
         let in_flight = Arc::clone(&self.stats_top_in_flight);
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-stats".to_owned())
@@ -2392,18 +2434,55 @@ impl WidgetRuntime {
                 let _flight = BoolFlightGuard {
                     in_flight: Arc::clone(&in_flight),
                 };
-                let top = telemetry::sample_top_processes(5)
-                    .into_iter()
-                    .map(|proc| {
-                        let icon = proc
-                            .exe_path
-                            .as_deref()
-                            .and_then(crate::platform::icon_cache::process_flyout_icon);
-                        (proc.name, icon, proc.bytes)
-                    })
+                let sampled_at = Instant::now();
+                let mut processes = telemetry::sample_processes();
+                let icon = |process: &telemetry::TopProcess| {
+                    process
+                        .exe_path
+                        .as_deref()
+                        .and_then(crate::platform::icon_cache::process_flyout_icon)
+                };
+                let busiest = baseline.lock().map_or_else(
+                    |_| Vec::new(),
+                    |mut slot| {
+                        let ranked = slot.as_ref().map_or_else(Vec::new, |(at, previous)| {
+                            let elapsed = sampled_at.saturating_duration_since(*at);
+                            telemetry::rank_processes_by_cpu(
+                                previous,
+                                &processes,
+                                u64::try_from(elapsed.as_nanos() / 100).unwrap_or(u64::MAX),
+                                std::thread::available_parallelism()
+                                    .map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
+                                3,
+                            )
+                        });
+                        *slot = Some((
+                            sampled_at,
+                            processes
+                                .iter()
+                                .map(|p| (p.name.clone(), p.cpu_time))
+                                .collect(),
+                        ));
+                        ranked
+                            .into_iter()
+                            .map(|(index, percent)| {
+                                let process = &processes[index];
+                                (process.name.clone(), icon(process), percent)
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                );
+                processes.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+                let top = processes
+                    .iter()
+                    .take(5)
+                    .map(|process| (process.name.clone(), icon(process), process.bytes))
                     .collect();
                 if let Ok(mut guard) = shared.lock() {
                     *guard = top;
+                }
+                if let Ok(mut guard) = shared_cpu.lock() {
+                    *guard = busiest;
                 }
                 in_flight.store(false, Ordering::Release);
             })

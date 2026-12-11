@@ -5,6 +5,7 @@
     clippy::duration_suboptimal_units,
     clippy::redundant_closure_for_method_calls
 )]
+use crate::ui::flyout::FlyoutButton;
 use crate::widgets::*;
 use opentaskbar_platform::quick_network;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -384,8 +385,8 @@ impl WidgetRuntime {
                             max: 0.0,
                         });
                         blocks.push(FlyoutBlock::ButtonBar(vec![
-                            (303, loc::t("QuickWiFiConnect"), true),
-                            (304, loc::t("Cancel"), false),
+                            FlyoutButton::new(303, loc::t("QuickWiFiConnect"), true),
+                            FlyoutButton::new(304, loc::t("Cancel"), false).with_glyph(0xE711),
                         ]));
                     }
                 }
@@ -411,11 +412,14 @@ impl WidgetRuntime {
         let buttons = if location_button {
             // One full-width action: the location page is the actual blocker, and
             // two half-width buttons truncate even short localizations.
-            vec![(301, loc::t("QuickOpenLocationSettings"), true)]
+            vec![
+                FlyoutButton::new(301, loc::t("QuickOpenLocationSettings"), true)
+                    .with_glyph(0xE707),
+            ]
         } else if wifi_focus {
-            vec![(300, loc::t("NetworkSettings"), false)]
+            vec![FlyoutButton::new(300, loc::t("NetworkSettings"), false).with_glyph(0xE701)]
         } else {
-            vec![(302, loc::t("QuickBluetoothSettings"), false)]
+            vec![FlyoutButton::new(302, loc::t("QuickBluetoothSettings"), false).with_glyph(0xE702)]
         };
         blocks.push(FlyoutBlock::Spacer(10.0));
         blocks.push(FlyoutBlock::ButtonBar(buttons));
@@ -513,12 +517,15 @@ impl WidgetRuntime {
             edge,
             settings,
             &mut |_| {},
+            &mut |_| {},
         )
     }
 
     /// Like [`Self::open_widget_flyout_on_edge`]; live flyouts whose values the
     /// dock chip also shows pass each fresh chip spec to `refresh_chip`, because
-    /// the dock cannot repaint while its flyout runs.
+    /// the dock cannot repaint while its flyout runs. Once a second the runtime
+    /// also polls as the dock would and hands every chip's spec to
+    /// `refresh_all`, so the rest of the dock keeps moving behind the flyout.
     #[allow(clippy::too_many_arguments)]
     pub fn open_widget_flyout_with_chip_refresh(
         &mut self,
@@ -530,7 +537,9 @@ impl WidgetRuntime {
         edge: flyout::FlyoutEdge,
         settings: &mut DockSettings,
         refresh_chip: &mut dyn FnMut(&WidgetChipSpec),
+        refresh_all: &mut dyn FnMut(&crate::widgets::ChipSpecSource<'_>),
     ) -> bool {
+        let background_id = id;
         // Media is flyout-free unless its opt-in player flyout is enabled.
         let has_flyout = matches!(id, "quicknetwork" | "quicknetworkwifi" | "quicknetworkbt")
             || widget_has_flyout(id)
@@ -544,15 +553,41 @@ impl WidgetRuntime {
             options =
                 options.with_wheel_any_slider(settings.brightness_wheel_step() as f32 / 100.0);
         }
-        let show_primary = |spec: FlyoutSpec| {
-            flyout::show_primary_with_options(
-                owner_hwnd, is_dark, anchor_x, anchor_y, spec, border, options,
-            )
-        };
+        // Both run the flyout modally on the dock thread; once a second they
+        // let this runtime poll and repaint the dock chips (`refresh_all`).
+        macro_rules! show_primary {
+            ($spec:expr) => {{
+                let spec: FlyoutSpec = $spec;
+                flyout::with_background_tick(
+                    &mut || self.background_refresh(background_id, settings, is_dark, refresh_all),
+                    || {
+                        flyout::show_primary_with_options(
+                            owner_hwnd, is_dark, anchor_x, anchor_y, spec, border, options,
+                        )
+                    },
+                )
+            }};
+        }
         macro_rules! show_live {
             ($wid:expr, $init:expr, $handler:expr) => {
                 flyout::show_flyout_live_with_options(
-                    $wid, owner_hwnd, is_dark, anchor_x, anchor_y, $init, border, options, $handler,
+                    $wid,
+                    owner_hwnd,
+                    is_dark,
+                    anchor_x,
+                    anchor_y,
+                    $init,
+                    border,
+                    options.with_background_events(),
+                    |ev| match ev {
+                        LiveEvent::Background => {
+                            self.background_refresh(background_id, settings, is_dark, refresh_all);
+                            LiveOutcome::Unchanged
+                        }
+                        // A fresh handler per event: it borrows the runtime only
+                        // while it runs, which leaves the arm above free to.
+                        ev => ($handler)(ev),
+                    },
                 )
             };
         }
@@ -2140,7 +2175,7 @@ impl WidgetRuntime {
             // Tokenless Twitch Live: live and offline channel rows open the channel in the browser.
             "twitch" => {
                 let (spec, row_logins) = self.twitch_flyout_with_logins(settings);
-                match show_primary(spec) {
+                match show_primary!(spec) {
                     Some(1) => {
                         telemetry::refresh_twitch(&self.twitch, &twitch_channels(settings), true);
                     }
@@ -2208,7 +2243,7 @@ impl WidgetRuntime {
             "weather" => {
                 let snap = self.weather.lock().map(|g| g.clone()).unwrap_or_default();
                 let spec = Self::weather_spec(&snap, settings, is_dark);
-                if show_primary(spec) == Some(1) {
+                if show_primary!(spec) == Some(1) {
                     telemetry::refresh_weather(
                         &self.weather,
                         &settings.weather_city,
@@ -2261,6 +2296,7 @@ impl WidgetRuntime {
                             settings.crypto_refresh_minutes(),
                             settings.crypto_period_hours(),
                             true,
+                            crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
                         );
                         LiveOutcome::Update(Self::crypto_spec(
                             &crypto_flyout_display_from_shared(&cache, settings),
@@ -2298,6 +2334,7 @@ impl WidgetRuntime {
                             settings.stock_market_refresh_minutes(),
                             period,
                             true,
+                            crate::widgets::stock_market::island_stock_list_enabled(settings),
                         );
                         LiveOutcome::Update(Self::stock_market_spec(
                             &stock_market_flyout_display_from_shared(&cache, settings),
@@ -2313,6 +2350,7 @@ impl WidgetRuntime {
                             settings.stock_market_refresh_minutes(),
                             period,
                             true,
+                            crate::widgets::stock_market::island_stock_list_enabled(settings),
                         );
                         LiveOutcome::Update(Self::stock_market_spec(
                             &stock_market_flyout_display_from_shared(&cache, settings),
@@ -2485,9 +2523,12 @@ impl WidgetRuntime {
                 // between render and click still resolves the exact row the user clicked.
                 let rendered_row_ids: std::cell::RefCell<Vec<String>> =
                     std::cell::RefCell::new(Vec::new());
+                // Holds its own handle to the cache, so the flyout's handler is the
+                // only borrow of the runtime (see `show_live!`).
+                let bt_battery = Arc::clone(&self.bt_battery);
                 let visible = |cfg: &DockSettings| -> Vec<BluetoothBatteryDevice> {
                     let ignored = setting_string_list(cfg, "IgnoredWirelessDevices");
-                    self.bt_battery
+                    bt_battery
                         .lock()
                         .map(|g| {
                             g.devices
@@ -2520,13 +2561,14 @@ impl WidgetRuntime {
                         .map(|d| alias_for(cfg, &d))
                         .unwrap_or_default()
                 };
-                let build = |cfg: &DockSettings,
+                let build = |runtime: &Self,
+                             cfg: &DockSettings,
                              selected: Option<&str>,
                              rename_value: String,
                              feedback: Option<&str>| {
                     let devices = visible(cfg);
                     *rendered_row_ids.borrow_mut() = devices.iter().map(|d| d.id.clone()).collect();
-                    self.build_bluetooth_battery_spec(
+                    runtime.build_bluetooth_battery_spec(
                         cfg,
                         &devices,
                         selected,
@@ -2535,7 +2577,7 @@ impl WidgetRuntime {
                         is_dark,
                     )
                 };
-                let init = build(settings, None, prefill_for(settings, None), None);
+                let init = build(self, settings, None, prefill_for(settings, None), None);
                 let live_handle = flyout::LiveUpdateHandle::new();
                 if let Ok(mut slot) = self.wb_live_update.lock() {
                     *slot = Some(live_handle.clone());
@@ -2592,6 +2634,7 @@ impl WidgetRuntime {
                             selected_id = Some(d.id.clone());
                             feedback = None;
                             LiveOutcome::Update(build(
+                                self,
                                 settings,
                                 selected_id.as_deref(),
                                 alias_for(settings, &d),
@@ -2599,6 +2642,7 @@ impl WidgetRuntime {
                             ))
                         } else {
                             LiveOutcome::Update(build(
+                                self,
                                 settings,
                                 selected_id.as_deref(),
                                 prefill_for(settings, selected_id.as_deref()),
@@ -2618,6 +2662,7 @@ impl WidgetRuntime {
                             selected_id = Some(d.id.clone());
                             feedback = None;
                             LiveOutcome::Update(build(
+                                self,
                                 settings,
                                 selected_id.as_deref(),
                                 alias_for(settings, &d),
@@ -2625,6 +2670,7 @@ impl WidgetRuntime {
                             ))
                         } else {
                             LiveOutcome::Update(build(
+                                self,
                                 settings,
                                 selected_id.as_deref(),
                                 prefill_for(settings, selected_id.as_deref()),
@@ -2638,6 +2684,7 @@ impl WidgetRuntime {
                         self.refresh_bluetooth_devices_forced(settings);
                         feedback = Some(loc::t("WirelessBatteryRefresh"));
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2660,6 +2707,7 @@ impl WidgetRuntime {
                             selected_id = None;
                         }
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2671,6 +2719,7 @@ impl WidgetRuntime {
                         settings_changed = true;
                         selected_id = None;
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             None,
                             prefill_for(settings, None),
@@ -2687,6 +2736,7 @@ impl WidgetRuntime {
                             .unwrap_or(STEPS[0]);
                         settings_changed = true;
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2699,6 +2749,7 @@ impl WidgetRuntime {
                         settings.wireless_battery_low_threshold = bt_next_threshold(cur) as i32;
                         settings_changed = true;
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2735,6 +2786,7 @@ impl WidgetRuntime {
                         // Visible feedback instead of a silent clipboard write.
                         feedback = Some(loc::t("WirelessBatteryDiagnosticsCopied"));
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2749,6 +2801,7 @@ impl WidgetRuntime {
                         settings_changed = true;
                         self.refresh_bluetooth_devices_forced(settings);
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2774,6 +2827,7 @@ impl WidgetRuntime {
                             selected_id = Some(d.id.clone());
                         }
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             text,
@@ -2789,6 +2843,7 @@ impl WidgetRuntime {
                             feedback = None;
                         }
                         LiveOutcome::Update(build(
+                            self,
                             settings,
                             selected_id.as_deref(),
                             prefill_for(settings, selected_id.as_deref()),
@@ -2828,7 +2883,7 @@ impl WidgetRuntime {
                     blocks.push(FlyoutBlock::Note(loc::t("StorageNoFixedDrives")));
                 }
                 blocks.push(FlyoutBlock::Separator);
-                blocks.push(FlyoutBlock::ButtonBar(vec![(
+                blocks.push(FlyoutBlock::ButtonBar(vec![FlyoutButton::new(
                     1,
                     loc::t("OpenFileExplorer"),
                     false,
@@ -2846,7 +2901,7 @@ impl WidgetRuntime {
                     width_dips: 286.0,
                     blocks,
                 };
-                if show_primary(spec) == Some(1) {
+                if show_primary!(spec) == Some(1) {
                     pins::launch("explorer.exe".to_owned());
                 }
             }
@@ -2937,7 +2992,7 @@ impl WidgetRuntime {
                     width_dips: 268.0,
                     blocks: self.keyboard_layout_rows(&layouts, KEYBOARD_ROW_BASE),
                 };
-                if let Some(act) = show_primary(spec)
+                if let Some(act) = show_primary!(spec)
                     && act >= KEYBOARD_ROW_BASE
                 {
                     self.activate_keyboard_layout_choice(
@@ -2948,11 +3003,11 @@ impl WidgetRuntime {
             }
             "dayprogress" => {
                 let spec = Self::build_day_progress_spec();
-                let _ = show_primary(spec);
+                let _ = show_primary!(spec);
             }
             "screenshot" => {
                 let spec = widget_screenshot::build_screenshot_flyout(is_dark);
-                if let Some(act) = show_primary(spec) {
+                if let Some(act) = show_primary!(spec) {
                     widget_screenshot::handle_screenshot_flyout_action(act);
                 }
             }
@@ -3241,14 +3296,15 @@ impl WidgetRuntime {
                     );
                     spec.blocks.push(FlyoutBlock::Separator);
                     spec.blocks.push(FlyoutBlock::ButtonBar(vec![
-                        (6, lyrics_label, lyrics_on),
-                        (5, loc::t("MediaSwitchSource"), false),
+                        FlyoutButton::new(6, lyrics_label, lyrics_on),
+                        FlyoutButton::new(5, loc::t("MediaSwitchSource"), false).with_glyph(0xE8AB),
                     ]));
-                    spec.blocks.push(FlyoutBlock::ButtonBar(vec![(
-                        4,
-                        loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]),
-                        false,
-                    )]));
+                    spec.blocks
+                        .push(FlyoutBlock::ButtonBar(vec![FlyoutButton::new(
+                            4,
+                            loc::t_fmt("RadioSettings", &[&loc::t("LauncherSound")]),
+                            false,
+                        )]));
                     spec
                 };
                 let init = build(self, settings);
@@ -3637,7 +3693,7 @@ impl WidgetRuntime {
                     };
                 let mut output_picker_open = false;
                 let init = build_qs_spec(self, settings, output_picker_open);
-                let qs_options = options.with_wheel_slider(2, 0.05);
+                let qs_options = options.with_wheel_slider(2, 0.05).with_background_events();
                 flyout::show_flyout_live_with_options(
                     "quicksettings",
                     owner_hwnd,
@@ -3648,6 +3704,10 @@ impl WidgetRuntime {
                     border,
                     qs_options,
                     |ev| match ev {
+                        LiveEvent::Background => {
+                            self.background_refresh(background_id, settings, is_dark, refresh_all);
+                            LiveOutcome::Unchanged
+                        }
                         LiveEvent::Click(1) => {
                             toggle_audio_mute();
                             LiveOutcome::Update(build_qs_spec(self, settings, output_picker_open))
@@ -3749,7 +3809,7 @@ impl WidgetRuntime {
                     width_dips: 276.0,
                     blocks,
                 };
-                if let Some(act) = show_primary(spec)
+                if let Some(act) = show_primary!(spec)
                     && act >= 100
                     && let Some(path) = settings.stack_folders.get((act - 100) as usize)
                 {
@@ -3768,7 +3828,7 @@ impl WidgetRuntime {
                     is_dark,
                     resolve_app_group_member_icon,
                 );
-                if let Some(act) = show_primary(spec)
+                if let Some(act) = show_primary!(spec)
                     && act >= GROUPS_FLYOUT_ACTION_BASE
                     && let Some(action) = actions.get((act - GROUPS_FLYOUT_ACTION_BASE) as usize)
                 {

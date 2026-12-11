@@ -316,6 +316,9 @@ pub fn show_flyout_impl<'a>(
             );
         }
         state.sync_dismiss_timer();
+        if has_background_tick() {
+            SetTimer(hwnd, TIMER_BACKGROUND_TICK, BACKGROUND_TICK_MS, None);
+        }
         if tick_enabled {
             SetTimer(
                 hwnd,
@@ -327,6 +330,11 @@ pub fn show_flyout_impl<'a>(
     }
     if let Some(ref handle) = state.live_update {
         handle.attach(hwnd as usize);
+        if is_tray {
+            crate::platform::live_tray::subscribe_updates(hwnd as usize, WM_APP_LIVE_UPDATE);
+            // Catch changes between the initial snapshot and registration.
+            handle.notify();
+        }
     }
 
     if options.retain_for_external_context_menu {
@@ -352,6 +360,29 @@ pub fn show_flyout_impl<'a>(
             }
             break;
         }
+        if msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wParam == TIMER_BACKGROUND_TICK {
+            match state.on_live.as_deref_mut() {
+                Some(on_live) if options.background_tick == BackgroundTickRoute::LiveCallback => {
+                    let _ = on_live(LiveEvent::Background);
+                }
+                _ => run_background_tick(),
+            }
+            continue;
+        }
+        if is_tray
+            && msg.hwnd as usize == owner_hwnd
+            && crate::dock::tray_flyout_owner_message(msg.message, msg.wParam)
+        {
+            state.dispatch_live(LiveEvent::TrayOwnerMessage {
+                message: msg.message,
+                wparam: msg.wParam,
+                lparam: msg.lParam,
+            });
+            if crate::dock::tray_flyout_owner_activation_message(msg.message, msg.wParam) {
+                state.restore_tray_layer(true);
+            }
+            continue;
+        }
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -373,12 +404,16 @@ pub fn show_flyout_impl<'a>(
         EXTERNAL_MENU_ACTIVE.store(false, Ordering::Release);
     }
     if let Some(ref handle) = state.live_update {
+        if is_tray {
+            crate::platform::live_tray::unsubscribe_updates(hwnd as usize);
+        }
         handle.detach();
     }
     unsafe {
         KillTimer(hwnd, TIMER_ANIM);
         KillTimer(hwnd, TIMER_DISMISS);
         KillTimer(hwnd, TIMER_LIVE);
+        KillTimer(hwnd, TIMER_BACKGROUND_TICK);
         set_window_long_ptr(hwnd, GWLP_USERDATA, 0);
     }
     // Release DComp/WinRT/D2D resources explicitly before the window teardown so

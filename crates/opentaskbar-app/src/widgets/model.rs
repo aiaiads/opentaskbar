@@ -72,6 +72,87 @@ pub struct IslandStatsDetail {
     pub process_status_message: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandDevIcon {
+    GitHub,
+    PullRequest,
+    Issue,
+    Star,
+    GitBranch,
+    Linear,
+    Supabase,
+    Resend,
+    LeetCode,
+    Plausible,
+    DataFast,
+    Dub,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandDevBadgeTone {
+    Open,
+    Merged,
+    Closed,
+    Neutral,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandDevListItem {
+    pub is_pr: bool,
+    pub title: String,
+    pub number: String,
+    pub badge: String,
+    pub tone: IslandDevBadgeTone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandDevStatCell {
+    pub value: String,
+    pub label: String,
+    pub accent_positive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum IslandDevBody {
+    /// GitHub PR & Issues list (`dev_github_notifications`).
+    GitHubList {
+        items: Vec<IslandDevListItem>,
+        empty_message: Option<String>,
+    },
+    /// GitHub Contributions heatmap (`dev_github_activity`): 7 rows x N cols, 2px gap, 2px radius.
+    Heatmap {
+        cells: Vec<u8>,
+        less_label: String,
+        more_label: String,
+    },
+    /// GitHub Stars (`dev_github_overview`): star count + delta on top, area/line chart below.
+    StarsChart {
+        total_stars: String,
+        delta_text: Option<String>,
+        delta_positive: bool,
+        points: Vec<f32>,
+    },
+    /// Clean minimal stat grid (Linear, Supabase, Resend, LeetCode, GitStatus, GitHubActivity, Analytics).
+    StatGrid {
+        columns: u8,
+        boxed: bool,
+        cells: Vec<IslandDevStatCell>,
+        /// Optional quota/progress bar below the stat grid (e.g. Resend).
+        progress: Option<(f32, String)>,
+        /// Optional line sparkline below the stat grid (e.g. Plausible / DataFast / Dub).
+        sparkline: Option<Vec<f32>>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandDevDetail {
+    pub icon: IslandDevIcon,
+    pub title: String,
+    pub meta: String,
+    pub meta_positive: bool,
+    pub body: IslandDevBody,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct IslandDetailSpec {
     pub widget_id: String,
@@ -82,6 +163,11 @@ pub struct IslandDetailSpec {
     pub actions: Vec<IslandDetailAction>,
     pub has_full_flyout: bool,
     pub stats: Option<IslandStatsDetail>,
+    /// Twitch / Kick / YouTube live card content (preview, channel, timeline, link).
+    pub live: Option<IslandLiveDetail>,
+    /// Dedicated card of the productivity widgets (World Clock, notes, clips, Keep Awake).
+    pub productivity: Option<super::island_productivity::ProductivityDetail>,
+    pub dev: Option<IslandDevDetail>,
 }
 
 pub struct AudioDetailCache {
@@ -122,6 +208,12 @@ pub fn tooltip_settings_key(settings: &DockSettings) -> String {
 /// Cached top-process row: display name, real executable icon, working-set bytes.
 pub type TopProcessRow = (String, Option<crate::ui::flyout::FlyoutIcon>, u64);
 
+/// Cached busiest-process row: display name, real executable icon, share of total CPU (%).
+pub type TopCpuRow = (String, Option<crate::ui::flyout::FlyoutIcon>, f32);
+
+/// Cumulative per-name CPU times of the previous process sweep and when it ran.
+pub type CpuTimeBaseline = (Instant, HashMap<String, u64>);
+
 /// Cached `(telemetry_revision, rendered_rows)` snapshot for Dynamic Island Bluetooth HUDs.
 pub type BtSummaryPairsCache = (u64, Vec<(String, u8)>);
 
@@ -140,6 +232,11 @@ pub struct WidgetRuntime {
     /// Coalesces background top-process sampling: the live flyout may not spawn a new thread
     /// on every 1 Hz refresh tick.
     pub(crate) stats_top_in_flight: Arc<AtomicBool>,
+    /// Busiest processes by CPU share between the last two sweeps (island Stats card).
+    pub(crate) stats_top_cpu: Arc<Mutex<Vec<TopCpuRow>>>,
+    pub(crate) stats_cpu_baseline: Arc<Mutex<Option<CpuTimeBaseline>>>,
+    /// Last time the expanded island Stats card was built; keeps the sweep at 5 s while shown.
+    pub(crate) stats_island_seen: Option<Instant>,
     /// GPU utilization percent (`SystemStatsWidget` GPU meter).
     pub(crate) gpu_pct: u32,
     /// GPU die temperature in °C (reference GPU temperature meter).
@@ -185,6 +282,9 @@ pub struct WidgetRuntime {
     /// Rolling 10-sample throughput history (bytes/sec) for the NetSpeed sparkline chip.
     pub(crate) net_down_history: VecDeque<u64>,
     pub(crate) net_up_history: VecDeque<u64>,
+    /// While a widget flyout runs, the widget whose flyout samples its own
+    /// readings on each live tick; the background tick leaves that sampling out.
+    pub(crate) flyout_samples_widget: Option<&'static str>,
     /// Local minute of day when the current Received / Sent totals started.
     pub(crate) net_session_since: Option<u32>,
     pub(crate) audio_vol: u32,
@@ -223,6 +323,8 @@ pub struct WidgetRuntime {
     pub(crate) weather_retry_at: Option<Instant>,
     pub(crate) currency: Arc<Mutex<telemetry::CurrencyCache>>,
     pub(crate) crypto: Arc<Mutex<telemetry::CryptoCache>>,
+    pub(crate) converter_amount: f64,
+    pub(crate) converter_base: usize,
     pub(crate) stock_market: Arc<Mutex<telemetry::StockMarketCache>>,
     pub(crate) git_status: Arc<Mutex<telemetry::GitStatusCache>>,
     pub(crate) github_activity: Arc<Mutex<telemetry::GitHubActivityCache>>,
@@ -437,6 +539,9 @@ impl WidgetRuntime {
             last_stats_top: None,
             stats_live_update: Arc::new(Mutex::new(None)),
             stats_top_in_flight: Arc::new(AtomicBool::new(false)),
+            stats_top_cpu: Arc::new(Mutex::new(Vec::new())),
+            stats_cpu_baseline: Arc::new(Mutex::new(None)),
+            stats_island_seen: None,
             gpu_pct: 0,
             gpu_temp_c: None,
             gpu_engine_name: String::new(),
@@ -464,6 +569,7 @@ impl WidgetRuntime {
             privacy_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             net_down_history: VecDeque::new(),
             net_up_history: VecDeque::new(),
+            flyout_samples_widget: None,
             net_session_since: None,
             audio_vol: 50,
             audio_muted: false,
@@ -492,6 +598,8 @@ impl WidgetRuntime {
             weather_retry_at: None,
             currency: Arc::new(Mutex::new(telemetry::CurrencyCache::default())),
             crypto: Arc::new(Mutex::new(telemetry::CryptoCache::default())),
+            converter_amount: 100.0,
+            converter_base: 0,
             stock_market: Arc::new(Mutex::new(telemetry::StockMarketCache::default())),
             git_status: Arc::new(Mutex::new(telemetry::GitStatusCache::default())),
             github_activity: Arc::new(Mutex::new(telemetry::GitHubActivityCache::default())),

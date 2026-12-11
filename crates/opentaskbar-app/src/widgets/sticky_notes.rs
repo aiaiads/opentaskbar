@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::local_store::{self, JsonDocument, JsonFile};
 use crate::design;
+use crate::ui::flyout::FlyoutButton;
 use crate::ui::flyout::{FlyoutBlock, FlyoutSpec};
 
 pub const WIDGET_ID: &str = "stickynotes";
@@ -326,6 +327,11 @@ impl NoteService {
         self.file.get()
     }
 
+    /// Adds and saves a note titled `title`; `false` when it was rejected or not saved.
+    pub fn add(&mut self, title: &str) -> bool {
+        self.change(|book| book.add(title)).is_ok()
+    }
+
     /// Changes the notes and saves them; the change stays in memory when saving fails.
     fn change<T>(
         &mut self,
@@ -572,7 +578,7 @@ impl NotesPanel {
                     });
                 }
                 blocks.push(FlyoutBlock::Separator);
-                blocks.push(FlyoutBlock::ButtonBar(vec![(
+                blocks.push(FlyoutBlock::ButtonBar(vec![FlyoutButton::new(
                     NEW_ID,
                     loc::t("StickyNoteNew"),
                     true,
@@ -622,10 +628,18 @@ impl NotesPanel {
                     min: 0.0,
                     max: 0.0,
                 });
-                let mut buttons = vec![(DONE_ID, loc::t("StickyNoteDone"), true)];
+                let mut buttons = vec![FlyoutButton::new(DONE_ID, loc::t("StickyNoteDone"), true)];
                 if note.is_some() {
-                    buttons.push((RENAME_ID, loc::t("StickyNoteRename"), false));
-                    buttons.push((DELETE_ID, loc::t("StickyNoteDelete"), false));
+                    buttons.push(FlyoutButton::new(
+                        RENAME_ID,
+                        loc::t("StickyNoteRename"),
+                        false,
+                    ));
+                    buttons.push(FlyoutButton::new(
+                        DELETE_ID,
+                        loc::t("StickyNoteDelete"),
+                        false,
+                    ));
                 }
                 blocks.push(FlyoutBlock::ButtonBar(buttons));
             }

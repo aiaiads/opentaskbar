@@ -220,7 +220,132 @@ pub fn twitch_primary_label(
 }
 
 impl WidgetRuntime {
+    fn crypto_chip(&self, settings: &DockSettings, daily: bool) -> WidgetChipSpec {
+        let mut display = crypto_display_from_shared(&self.crypto, settings);
+        if daily {
+            display.change = display
+                .watchlist
+                .iter()
+                .find(|asset| asset.symbol == display.symbol)
+                .and_then(|asset| asset.day_change.clone());
+            display.change_positive = display
+                .change
+                .as_deref()
+                .is_some_and(|change| change.starts_with('+'));
+        }
+        let icon = crate::design::brand_paths::crypto_brand_path(&display.symbol)
+            .or_else(|| crate::design::icons::lucide("IconZap"))
+            .map_or(WidgetIcon::Glyph(0xE945), |path| {
+                WidgetIcon::PathData(path.to_owned())
+            });
+        WidgetChipSpec::Crypto {
+            icon,
+            symbol: display.symbol,
+            pair: display.pair,
+            price: display.price,
+            change: display.change,
+            period: display.period_label,
+            change_positive: display.change_positive,
+            stale: display.stale,
+            status: loc::t(display.status_key),
+        }
+    }
+
     /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
+    /// Dynamic Island compact (minimized) pill spec: uses clean monochrome vector
+    /// marks and pure tabular data for Developer & Analytics widgets, and delegates
+    /// all other widgets to [`Self::chip_spec`].
+    pub fn island_chip_spec(
+        &self,
+        id: &str,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> WidgetChipSpec {
+        if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
+            return super::developer::island_chip(widget, settings);
+        }
+        let canonical = canonical_widget_id(id);
+        if let Some(analytics) = telemetry::analytics_provider_meta(canonical) {
+            let snap = self
+                .analytics
+                .lock()
+                .ok()
+                .map(|cache| cache.snapshot(analytics.id))
+                .unwrap_or_default();
+            let value_text = match snap.primary_count {
+                Some(count) => telemetry::format_compact_count(count),
+                None if snap.loading => "…".to_owned(),
+                None => "—".to_owned(),
+            };
+            let icon = match analytics.id {
+                "dev_plausible" => IslandDevIcon::Plausible,
+                "dev_datafast" => IslandDevIcon::DataFast,
+                _ => IslandDevIcon::Dub,
+            };
+            return WidgetChipSpec::IslandDevPill {
+                icon,
+                primary: analytics.short.to_owned(),
+                secondary: Some(value_text),
+                secondary_positive: false,
+                primary_mono: false,
+                progress: None,
+                heatmap_strip: None,
+            };
+        }
+        match canonical {
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let primary = display
+                    .branch
+                    .clone()
+                    .or_else(|| display.repository_name.clone())
+                    .unwrap_or_else(|| loc::t("WidgetGitStatus"));
+                let secondary = display.changed_files.map(|changed| {
+                    if changed == 0 {
+                        loc::t("GitStatusClean")
+                    } else {
+                        loc::t_fmt("GitStatusChangedFiles", &[&changed.to_string()])
+                    }
+                });
+                WidgetChipSpec::IslandDevPill {
+                    icon: IslandDevIcon::GitBranch,
+                    primary,
+                    secondary,
+                    secondary_positive: false,
+                    primary_mono: true,
+                    progress: None,
+                    heatmap_strip: None,
+                }
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let primary = display
+                    .open_pull_requests
+                    .map(|count| format::compact_count(u64::from(count)))
+                    .or_else(|| {
+                        display
+                            .repository
+                            .as_deref()
+                            .and_then(|repo| repo.rsplit('/').next())
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| "—".to_owned());
+                WidgetChipSpec::IslandDevPill {
+                    icon: IslandDevIcon::PullRequest,
+                    primary,
+                    secondary: None,
+                    secondary_positive: false,
+                    primary_mono: false,
+                    progress: None,
+                    heatmap_strip: None,
+                }
+            }
+            "crypto" => self.crypto_chip(settings, true),
+            "markets" => self.chip_spec("stockmarket", settings, is_dark),
+            _ => self.chip_spec(id, settings, is_dark),
+        }
+    }
+
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
         let pal = design::active_palette(is_dark);
         if id.eq_ignore_ascii_case("calendar") {
@@ -487,26 +612,7 @@ impl WidgetRuntime {
                     hour_bucket: now.hour,
                 }
             }
-            "clock" => {
-                let info = telemetry::local_clock_info();
-                let (time, date) = telemetry::format_clock(&info, settings);
-                let weekday = if matches!(
-                    settings.date_style,
-                    opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
-                        | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
-                ) {
-                    String::new()
-                } else {
-                    info.weekday_short
-                };
-                WidgetChipSpec::Clock {
-                    layout: settings.clock_date_layout,
-                    sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
-                    time,
-                    date,
-                    weekday,
-                }
-            }
+            "clock" => clock_chip_spec(settings),
             "weather" => {
                 let snap = self
                     .weather
@@ -556,25 +662,7 @@ impl WidgetRuntime {
                     status: loc::t(display.status_key),
                 }
             }
-            "crypto" => {
-                let display = crypto_display_from_shared(&self.crypto, settings);
-                let icon = crate::design::brand_paths::crypto_brand_path(&display.symbol)
-                    .or_else(|| crate::design::icons::lucide("IconZap"))
-                    .map_or(WidgetIcon::Glyph(0xE945), |path| {
-                        WidgetIcon::PathData(path.to_owned())
-                    });
-                WidgetChipSpec::Crypto {
-                    icon,
-                    symbol: display.symbol,
-                    pair: display.pair,
-                    price: display.price,
-                    change: display.change,
-                    period: display.period_label,
-                    change_positive: display.change_positive,
-                    stale: display.stale,
-                    status: loc::t(display.status_key),
-                }
-            }
+            "crypto" => self.crypto_chip(settings, false),
             "stockmarket" => {
                 let display = stock_market_display_from_shared(&self.stock_market, settings);
                 let icon = crate::design::brand_paths::stock_brand_path(&display.symbol)
@@ -1124,8 +1212,8 @@ impl WidgetRuntime {
             "twitch" => {
                 let configured_channels = twitch_channels(settings);
                 let configured = !configured_channels.is_empty();
-                let (live_count, label) = if !configured {
-                    (0, "—".to_owned())
+                let (live_count, label, live) = if !configured {
+                    (0, "—".to_owned(), None)
                 } else {
                     let cache = self
                         .twitch
@@ -1134,25 +1222,29 @@ impl WidgetRuntime {
                         .unwrap_or_default();
                     let live_count = cache.live_count();
                     let label = twitch_primary_label(&configured_channels, &cache);
-                    (live_count, label)
+                    let detail = twitch_live_detail(&configured_channels, &cache, unix_now());
+                    (live_count, label, live_channel_pill(&detail))
                 };
                 WidgetChipSpec::Twitch {
                     live_count,
                     configured,
                     label,
+                    live,
                 }
             }
             "kick" => {
                 let channels = kick_channels(settings);
                 let configured = !channels.is_empty();
                 let channel_count = u16::try_from(channels.len()).unwrap_or(u16::MAX);
-                let (live_count, primary_viewers, primary_followers) =
-                    self.kick.lock().map_or((0, 0, None), |cache| {
+                let (live_count, primary_viewers, primary_followers, live) =
+                    self.kick.lock().map_or((0, 0, None, None), |cache| {
                         let primary = cache.primary_channel();
+                        let detail = kick_live_detail(&channels, &cache, unix_now());
                         (
                             cache.live_count(),
                             primary.map_or(0, |ch| ch.viewers),
                             primary.and_then(|ch| ch.followers),
+                            live_channel_pill(&detail),
                         )
                     });
                 WidgetChipSpec::Kick {
@@ -1161,6 +1253,7 @@ impl WidgetRuntime {
                     channel_count,
                     primary_viewers,
                     primary_followers,
+                    live,
                 }
             }
             "screenshot" => WidgetChipSpec::Screenshot,
@@ -1175,6 +1268,17 @@ impl WidgetRuntime {
                     .ok()
                     .map(|g| g.youtube.clone())
                     .unwrap_or_default();
+                let playback = if configured && snap.data.is_some() {
+                    let detail = youtube_live_detail(
+                        configured,
+                        &settings.youtube_channel_id,
+                        &snap,
+                        &self.media_snapshot(),
+                    );
+                    video_playback_pill(&detail)
+                } else {
+                    None
+                };
                 let (label, value_text) = if let Some(stats) = snap.data {
                     let count = if stats.hidden_subscriber_count {
                         "—".to_owned()
@@ -1191,6 +1295,7 @@ impl WidgetRuntime {
                     label,
                     value_text,
                     configured,
+                    playback,
                 }
             }
             "uptime" => {
@@ -2313,6 +2418,7 @@ impl WidgetRuntime {
                     settings.crypto_refresh_minutes(),
                     settings.crypto_period_hours(),
                     true,
+                    crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
                 );
                 true
             }
@@ -2333,6 +2439,7 @@ impl WidgetRuntime {
                     settings.stock_market_refresh_minutes(),
                     period,
                     true,
+                    crate::widgets::stock_market::island_stock_list_enabled(settings),
                 );
                 true
             }
@@ -2463,6 +2570,29 @@ impl WidgetRuntime {
             }
             _ => None,
         }
+    }
+}
+
+/// The Clock chip, which needs nothing but the settings and the local time, so
+/// the dock can repaint it while a widget flyout holds the widget runtime.
+pub fn clock_chip_spec(settings: &DockSettings) -> WidgetChipSpec {
+    let info = telemetry::local_clock_info();
+    let (time, date) = telemetry::format_clock(&info, settings);
+    let weekday = if matches!(
+        settings.date_style,
+        opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
+            | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
+    ) {
+        String::new()
+    } else {
+        info.weekday_short
+    };
+    WidgetChipSpec::Clock {
+        layout: settings.clock_date_layout,
+        sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
+        time,
+        date,
+        weekday,
     }
 }
 

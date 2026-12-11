@@ -314,6 +314,8 @@
     "SettingDescWeatherPlace": "輸入區或街區名稱，以取得大城市中更精確的天氣預報。"
   },
   "other": {
+    "WorldClockRelativeHours": "{0} 小時",
+    "ClipboardCopied": "已複製",
     "StackShowContents": "顯示內容",
     "ReplaceWindowsTaskbar": "替換 Windows 工作列",
     "TaskViewButtonColor": "任務檢檢視示顏色",
@@ -1000,6 +1002,7 @@
     "TwitchFollowers": "{0} 位追蹤者"
   },
   "widgets": {
+    "IslandDoNotDisturb": "è«å¿ææ¾",
     "CalendarAddNote": "新增備註",
     "CalendarMonthDayFormat": "{1}{0}日",
     "CalendarMonthYearFormat": "{1}年{0}",
@@ -1816,6 +1819,10 @@
     "AwakeKeepDisplayDesc": "工作階段期間也保持螢幕常亮。",
     "AwakeSystemOnly": "僅系統",
     "AwakeMiddleClickHint": "在小工具上按一下滑鼠中鍵即可開啟或關閉保持喚醒。",
+    "AwakeEndsAt": "{0} 結束",
+    "AwakeIndefiniteShort": "無限期",
+    "AwakeKeepDisplayToo": "同時保持螢幕開啟",
+    "IslandSubmitEnter": "Enter",
     "WidgetStickyNotes": "便箋",
     "DeveloperOpenIssues": "未關閉的議題",
     "DeveloperNoOpenPrs": "暫無未關閉的拉取請求",

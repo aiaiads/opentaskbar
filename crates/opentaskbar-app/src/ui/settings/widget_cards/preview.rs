@@ -2043,6 +2043,20 @@ impl SettingsView {
                     .justify_center()
                     .child(txt_w(12.0, gpui::FontWeight::BOLD, fg, code)),
             ),
+            WidgetChipSpec::IslandProductivity(island_chip) => chip(
+                div()
+                    .w_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(txt_w(
+                        12.0,
+                        gpui::FontWeight::BOLD,
+                        fg,
+                        island_chip.summary().0,
+                    )),
+            ),
             WidgetChipSpec::AiDual {
                 provider_id,
                 brand_color,
@@ -2266,6 +2280,7 @@ impl SettingsView {
                 channel_count,
                 primary_viewers,
                 primary_followers,
+                ..
             } => {
                 let count = widgets::kick_chip_label(
                     configured,
@@ -2300,6 +2315,7 @@ impl SettingsView {
                 live_count,
                 configured,
                 label,
+                ..
             } => {
                 let icon_col = if configured && live_count > 0 {
                     crate::design::gpui_rgba((0xc0, 0x84, 0xfc), 0xff)
@@ -2667,6 +2683,15 @@ impl SettingsView {
                             }))
                     }));
                 chip(div().flex().items_center().justify_center().child(grid))
+            }
+            WidgetChipSpec::IslandDevPill {
+                primary, secondary, ..
+            } => {
+                let mut row = hrow(6.0).child(txt_w(12.0, gpui::FontWeight::SEMIBOLD, fg, primary));
+                if let Some(sec) = secondary.filter(|s| !s.is_empty()) {
+                    row = row.child(txt_w(11.0, gpui::FontWeight::NORMAL, sub, sec));
+                }
+                chip(row)
             }
         }
     }

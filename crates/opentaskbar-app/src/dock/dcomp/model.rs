@@ -270,6 +270,9 @@ pub struct SystemStatColumn {
 /// Exact reference 1-to-1 dock widget specs ported from `Widgets/*.xaml` and `Widgets/*.cs`.
 #[derive(Clone, Debug)]
 pub enum WidgetChipSpec {
+    /// Dynamic Island capsule of a productivity widget (World Clock, Sticky Notes,
+    /// Clipboard History, Keep Awake).
+    IslandProductivity(crate::widgets::island_productivity::ProductivityChip),
     /// Clock chip with configurable date position and localized text.
     Clock {
         layout: opentaskbar_core::settings::ClockDateLayout,
@@ -488,6 +491,8 @@ pub enum WidgetChipSpec {
         live_count: u16,
         configured: bool,
         label: String,
+        /// Live primary channel shown by the island pill (avatar, name, viewers).
+        live: Option<crate::widgets::LiveChannelPill>,
     },
     /// Analytics widget chip (Plausible, DataFast, Dub):
     /// `[Brand Logo] | [Provider · Period / Count + Trend %]` (e.g. `8.2K +16%`)
@@ -509,6 +514,8 @@ pub enum WidgetChipSpec {
         label: String,
         value_text: String,
         configured: bool,
+        /// Matched YouTube playback shown by the island pill (progress + elapsed).
+        playback: Option<crate::widgets::VideoPlaybackPill>,
     },
     /// Kick: brand mark (neon/forest green while live, muted offline) + live viewers / followers / live count.
     Kick {
@@ -517,6 +524,8 @@ pub enum WidgetChipSpec {
         channel_count: u16,
         primary_viewers: u64,
         primary_followers: Option<u64>,
+        /// Live primary channel shown by the island pill (avatar, name, viewers).
+        live: Option<crate::widgets::LiveChannelPill>,
     },
     /// Clean borderless icon + two-line helper (Stacks, Groups)
     Simple {
@@ -566,6 +575,17 @@ pub enum WidgetChipSpec {
         primary: String,
         secondary: String,
         has_meeting_link: bool,
+    },
+    /// Clean 48px-style Dynamic Island compact pill for Developer & Analytics widgets:
+    /// left-aligned monochrome vector mark + pure tabular data, zero filler or chevrons.
+    IslandDevPill {
+        icon: crate::widgets::IslandDevIcon,
+        primary: String,
+        secondary: Option<String>,
+        secondary_positive: bool,
+        primary_mono: bool,
+        progress: Option<f32>,
+        heatmap_strip: Option<[u8; 14]>,
     },
 }
 
@@ -1081,6 +1101,7 @@ impl WidgetChipSpec {
                 live_count,
                 configured,
                 label,
+                ..
             } => {
                 let status = if !*configured {
                     loc::t("TwitchUnconfigured")
@@ -1119,6 +1140,7 @@ impl WidgetChipSpec {
                 channel_count,
                 primary_viewers,
                 primary_followers,
+                ..
             } => {
                 let status = if !*configured {
                     loc::t("KickUnconfigured")
@@ -1148,7 +1170,7 @@ impl WidgetChipSpec {
                 line("WidgetDetailInfo", top.clone()),
                 line("WidgetDetailDetail", bottom.clone()),
             ],
-            Self::Icon { .. } => Vec::new(),
+            Self::Icon { .. } | Self::IslandProductivity(_) => Vec::new(),
             Self::Markets {
                 available,
                 symbol,
@@ -1204,6 +1226,15 @@ impl WidgetChipSpec {
                 let mut rows = vec![line("WidgetCalendar", primary.clone())];
                 if !secondary.is_empty() {
                     rows.push(line("WidgetDetailDetail", secondary.clone()));
+                }
+                rows
+            }
+            Self::IslandDevPill {
+                primary, secondary, ..
+            } => {
+                let mut rows = vec![line("WidgetCategoryDeveloper", primary.clone())];
+                if let Some(sec) = secondary.as_ref().filter(|s| !s.is_empty()) {
+                    rows.push(line("WidgetDetailDetail", sec.clone()));
                 }
                 rows
             }

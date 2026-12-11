@@ -666,6 +666,9 @@ impl WidgetRuntime {
             ],
             has_full_flyout: widget_has_flyout(ai.id),
             stats: None,
+            live: None,
+            productivity: None,
+            dev: None,
         }
     }
 
@@ -788,6 +791,85 @@ impl WidgetRuntime {
             ]
         };
 
+        let dev_icon = match analytics.id {
+            "dev_plausible" => IslandDevIcon::Plausible,
+            "dev_datafast" => IslandDevIcon::DataFast,
+            _ => IslandDevIcon::Dub,
+        };
+        let trend_text = snap
+            .primary_count
+            .and_then(|_| snap.trend_pct.and_then(telemetry::format_trend_pct));
+        let trend_positive = snap
+            .primary_count
+            .and_then(|_| telemetry::trend_is_positive(snap.trend_pct))
+            .unwrap_or(false);
+        let dev_meta = match &trend_text {
+            Some(trend) => format!("{trend} · {period}"),
+            None => period.clone(),
+        };
+        let dev_cells = if let Some(count) = snap.primary_count {
+            let mut cells = vec![IslandDevStatCell {
+                value: telemetry::format_exact_count(count),
+                label: metric.clone(),
+                accent_positive: false,
+            }];
+            if let Some(secondary) = snap.secondary_count {
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(secondary),
+                    label: loc::t("AnalyticsPageviews"),
+                    accent_positive: false,
+                });
+            } else if !snap.daily.is_empty() {
+                let sum: u64 = snap.daily.iter().map(|p| p.count).sum();
+                let avg = sum / snap.daily.len() as u64;
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(avg),
+                    label: loc::t("AnalyticsDailyAverage"),
+                    accent_positive: false,
+                });
+            }
+            if let Some(peak) = snap.daily.iter().map(|p| p.count).max() {
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(peak),
+                    label: loc::t("AnalyticsPeakDay"),
+                    accent_positive: false,
+                });
+            }
+            cells
+        } else {
+            vec![IslandDevStatCell {
+                value: rows
+                    .first()
+                    .map_or_else(|| "—".to_owned(), |r| r.value.clone()),
+                label: loc::t("WidgetDetailStatus"),
+                accent_positive: false,
+            }]
+        };
+        let sparkline = if snap.daily.len() >= 2 {
+            let max_v = snap.daily.iter().map(|p| p.count).max().unwrap_or(1).max(1) as f32;
+            Some(
+                snap.daily
+                    .iter()
+                    .map(|p| (p.count as f32 / max_v).clamp(0.0, 1.0))
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        let dev = IslandDevDetail {
+            icon: dev_icon,
+            title: analytics.name.to_owned(),
+            meta: dev_meta,
+            meta_positive: trend_positive,
+            body: IslandDevBody::StatGrid {
+                columns: dev_cells.len().clamp(1, 3) as u8,
+                boxed: false,
+                cells: dev_cells,
+                progress: None,
+                sparkline,
+            },
+        };
+
         IslandDetailSpec {
             widget_id: analytics.id.to_owned(),
             title: widget_name(analytics.id),
@@ -797,6 +879,9 @@ impl WidgetRuntime {
             actions,
             has_full_flyout: widget_has_flyout(analytics.id),
             stats: None,
+            live: None,
+            productivity: None,
+            dev: Some(dev),
         }
     }
 
@@ -854,6 +939,9 @@ impl WidgetRuntime {
             actions,
             has_full_flyout,
             stats: None,
+            live: None,
+            productivity: None,
+            dev: None,
         };
 
         if canonical == "calendar" {
@@ -950,36 +1038,8 @@ impl WidgetRuntime {
                 actions,
             );
         }
-        if id == "markets" {
-            let active = self.active_market_symbol(settings);
-            let snap = self.markets_snapshot();
-            let (headline, subtitle) = match snap.quote(active) {
-                Some(q) => (
-                    q.full_price(),
-                    format!("{} · {}", active.display_ticker(), q.signed_delta()),
-                ),
-                None => (active.display_ticker().to_owned(), loc::t("MarketsLoading")),
-            };
-            let rows = telemetry::MarketSymbol::ALL
-                .into_iter()
-                .filter(|&sym| sym != active)
-                .map(|sym| {
-                    let value = snap.quote(sym).map_or_else(
-                        || "—".to_owned(),
-                        |q| format!("{} ({})", q.compact_price(), q.signed_delta()),
-                    );
-                    row(sym.display_ticker().to_owned(), value, None)
-                })
-                .collect();
-            return make_spec(
-                headline,
-                subtitle,
-                rows,
-                vec![
-                    act("cycle", loc::t("MediaNext"), false),
-                    act("refresh", loc::t("AiUsageRefresh"), true),
-                ],
-            );
+        if let Some((spec, _)) = self.island_quotes(id, settings) {
+            return spec;
         }
 
         let mut spec = match id {
@@ -1109,122 +1169,6 @@ impl WidgetRuntime {
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
                 )
             }
-            "currency" => {
-                let display = currency_display_from_shared(&self.currency, settings);
-                let headline = display
-                    .rate
-                    .clone()
-                    .unwrap_or_else(|| loc::t(display.status_key));
-                let mut rows = vec![
-                    row(loc::t("CurrencyPair"), display.pair.clone(), None),
-                    row(loc::t("CurrencyProvider"), "ECB", None),
-                    row(
-                        loc::t("CurrencyAsOf"),
-                        display
-                            .published_on
-                            .clone()
-                            .unwrap_or_else(|| loc::t(display.status_key)),
-                        None,
-                    ),
-                ];
-                if let Some(change) = display.change.clone() {
-                    rows.push(row(loc::t("CurrencyChange"), change, None));
-                }
-                make_spec(
-                    headline,
-                    format!("{} · {}", display.pair, loc::t(display.status_key)),
-                    rows,
-                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
-            }
-            "crypto" => {
-                let display = crypto_display_from_shared(&self.crypto, settings);
-                let headline = display
-                    .price
-                    .clone()
-                    .unwrap_or_else(|| loc::t(display.status_key));
-                let mut rows = vec![
-                    row(loc::t("CryptoSource"), "Kraken Spot", None),
-                    row(
-                        loc::t("CryptoAsOf"),
-                        display
-                            .as_of
-                            .clone()
-                            .unwrap_or_else(|| loc::t(display.status_key)),
-                        None,
-                    ),
-                ];
-                if let Some(change) = display.change.clone() {
-                    rows.push(row(
-                        loc::t("CryptoChange"),
-                        format!("{change} · {}", display.period_label),
-                        None,
-                    ));
-                }
-                if let Some(asset) = display
-                    .watchlist
-                    .iter()
-                    .find(|asset| asset.symbol != display.symbol)
-                {
-                    rows.push(row(
-                        asset.pair.clone(),
-                        asset
-                            .price
-                            .clone()
-                            .unwrap_or_else(|| loc::t(asset.status_key)),
-                        None,
-                    ));
-                }
-                make_spec(
-                    headline,
-                    format!("{} · {}", display.pair, loc::t(display.status_key)),
-                    rows,
-                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
-            }
-            "stockmarket" => {
-                let display = stock_market_display_from_shared(&self.stock_market, settings);
-                let headline = display
-                    .price
-                    .clone()
-                    .unwrap_or_else(|| loc::t(display.status_key));
-                let mut rows = Vec::new();
-                if let Some(price) = display.price.clone() {
-                    let value = display
-                        .smart_mid_source_time
-                        .as_ref()
-                        .map_or(price.clone(), |time| format!("{price} · {time}"));
-                    rows.push(row(loc::t("StockMarketSmartMid"), value, None));
-                }
-                if let Some(price) = display.last_trade.clone() {
-                    let value = display
-                        .last_trade_source_time
-                        .as_ref()
-                        .map_or(price.clone(), |time| format!("{price} · {time}"));
-                    rows.push(row(loc::t("StockMarketLastTrade"), value, None));
-                }
-                if let Some(price) = display.previous_close.clone() {
-                    rows.push(row(loc::t("StockMarketPreviousClose"), price, None));
-                }
-                if rows.is_empty() {
-                    rows.push(row(
-                        loc::t("WidgetDetailState"),
-                        loc::t(display.status_key),
-                        None,
-                    ));
-                }
-                make_spec(
-                    headline,
-                    format!(
-                        "{} · {} · {}",
-                        display.symbol,
-                        display.exchange,
-                        loc::t(display.status_key)
-                    ),
-                    rows,
-                    vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
-            }
             "gitstatus" => {
                 let display = git_status_display_from_shared(&self.git_status);
                 let headline = display
@@ -1254,8 +1198,8 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                if let Some(commit_sha) = display.last_commit_sha {
-                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha, None));
+                if let Some(commit_sha) = &display.last_commit_sha {
+                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha.clone(), None));
                 }
                 if let Some(subject) = display.last_commit_subject {
                     rows.push(row(loc::t("GitStatusCommitSubject"), subject, None));
@@ -1267,15 +1211,62 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                make_spec(
-                    headline,
+                let mut spec = make_spec(
+                    headline.clone(),
                     display
                         .repository_name
                         .clone()
                         .unwrap_or_else(|| loc::t(display.state_key)),
                     rows,
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
+                );
+                let mut cells = Vec::new();
+                if let Some(changed_files) = display.changed_files {
+                    cells.push(IslandDevStatCell {
+                        value: if changed_files == 0 {
+                            loc::t("GitStatusClean")
+                        } else {
+                            loc::t_fmt("GitStatusChangedFiles", &[&changed_files.to_string()])
+                        },
+                        label: loc::t("GitStatusChanges"),
+                        accent_positive: changed_files == 0,
+                    });
+                }
+                if let (Some(ahead), Some(behind)) = (display.ahead, display.behind) {
+                    cells.push(IslandDevStatCell {
+                        value: format!("↑{ahead} · ↓{behind}"),
+                        label: loc::t("GitStatusSync"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(commit_sha) = &display.last_commit_sha {
+                    cells.push(IslandDevStatCell {
+                        value: commit_sha.clone(),
+                        label: loc::t("GitStatusLastCommit"),
+                        accent_positive: false,
+                    });
+                }
+                if cells.is_empty() {
+                    cells.push(IslandDevStatCell {
+                        value: loc::t(display.state_key),
+                        label: loc::t("WidgetDetailState"),
+                        accent_positive: false,
+                    });
+                }
+                spec.dev = Some(IslandDevDetail {
+                    icon: IslandDevIcon::GitBranch,
+                    title: headline,
+                    meta: display.repository_name.clone().unwrap_or_default(),
+                    meta_positive: false,
+                    body: IslandDevBody::StatGrid {
+                        columns: cells.len().clamp(1, 3) as u8,
+                        boxed: false,
+                        cells,
+                        progress: None,
+                        sparkline: None,
+                    },
+                });
+                spec
             }
             "githubactivity" => {
                 let display = github_activity_display_from_shared(&self.github_activity);
@@ -1322,12 +1313,64 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                make_spec(
-                    headline,
+                let mut spec = make_spec(
+                    headline.clone(),
                     loc::t("WidgetGitHubActivity"),
                     rows,
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
+                );
+                let mut cells = Vec::new();
+                if let Some(count) = display.open_pull_requests {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityPullRequests"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(count) = display.open_issues {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityIssues"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(count) = display.reviews_requested {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityReviews"),
+                        accent_positive: false,
+                    });
+                }
+                if cells.is_empty() {
+                    cells.push(IslandDevStatCell {
+                        value: loc::t(display.state_key),
+                        label: loc::t("WidgetDetailState"),
+                        accent_positive: false,
+                    });
+                }
+                let workflow_meta = display
+                    .latest_workflow
+                    .as_ref()
+                    .map(|wf| loc::t(wf.status_key))
+                    .unwrap_or_default();
+                let workflow_ok = display
+                    .latest_workflow
+                    .as_ref()
+                    .is_some_and(|wf| wf.status_key == "GitHubActivityWorkflowPassed");
+                spec.dev = Some(IslandDevDetail {
+                    icon: IslandDevIcon::GitHub,
+                    title: headline,
+                    meta: workflow_meta,
+                    meta_positive: workflow_ok,
+                    body: IslandDevBody::StatGrid {
+                        columns: cells.len().clamp(1, 3) as u8,
+                        boxed: false,
+                        cells,
+                        progress: None,
+                        sparkline: None,
+                    },
+                });
+                spec
             }
             "email" => {
                 let display = email_activity_display_from_shared(&self.email_activity);
@@ -1637,7 +1680,7 @@ impl WidgetRuntime {
                         Some(c as f32 / 100.0),
                     ));
                 }
-                let mut spec = make_spec(
+                make_spec(
                     loc::t_fmt(
                         "StatsCpuRamSummary",
                         &[&format_percent(self.cpu_pct), &format_percent(self.ram_pct)],
@@ -1648,100 +1691,7 @@ impl WidgetRuntime {
                         act("refresh", loc::t("AiUsageRefresh"), false),
                         act("taskmgr", loc::t("TaskManager"), false),
                     ],
-                );
-
-                let mut metrics = Vec::with_capacity(4);
-                if settings.stats_meters & 1 != 0 {
-                    metrics.push(IslandStatsMetric {
-                        kind: IslandStatsMetricKind::Cpu,
-                        label: loc::t("StatsCpuShort"),
-                        value: format_percent(self.cpu_pct),
-                        ratio: Some(self.cpu_pct as f32 / 100.0),
-                    });
-                }
-                if settings.stats_meters & 16 != 0
-                    && gpu_metrics_visible(self.gpu_samples, self.gpu_misses)
-                {
-                    metrics.push(IslandStatsMetric {
-                        kind: IslandStatsMetricKind::Gpu,
-                        label: loc::t("StatsGpuShort"),
-                        value: format_percent(self.gpu_pct),
-                        ratio: Some(self.gpu_pct as f32 / 100.0),
-                    });
-                }
-                if settings.stats_meters & 2 != 0 {
-                    metrics.push(IslandStatsMetric {
-                        kind: IslandStatsMetricKind::Memory,
-                        label: loc::t("StatsRamShort"),
-                        value: format_percent(self.ram_pct),
-                        ratio: Some(self.ram_pct as f32 / 100.0),
-                    });
-                }
-                if settings.stats_meters & 32 != 0
-                    && let Some(temp) = self.gpu_temp_c
-                {
-                    metrics.push(IslandStatsMetric {
-                        kind: IslandStatsMetricKind::GpuTemperature,
-                        label: loc::t("GpuTemperature"),
-                        value: telemetry::format_temperature(
-                            f64::from(temp),
-                            weather_unit(settings),
-                        ),
-                        ratio: Some(temp as f32 / 100.0),
-                    });
-                }
-
-                let total_memory_bytes = f64::from(total_gib) * 1_073_741_824.0;
-                let processes = {
-                    let sampled_processes = self.stats_top.lock().map(|top| {
-                        top.iter()
-                            .take(8)
-                            .map(|(name, _, bytes)| (name.clone(), *bytes))
-                            .collect::<Vec<_>>()
-                    });
-                    match sampled_processes {
-                        Ok(rows) if !rows.is_empty() => IslandStatsProcesses::Ready(
-                            rows.into_iter()
-                                .map(|(name, bytes)| IslandStatsProcessMemory {
-                                    name,
-                                    value: telemetry::format_bytes(bytes),
-                                    ratio: (total_memory_bytes.is_finite()
-                                        && total_memory_bytes > 0.0)
-                                        .then(|| {
-                                            (bytes as f64 / total_memory_bytes).clamp(0.0, 1.0)
-                                                as f32
-                                        }),
-                                })
-                                .collect(),
-                        ),
-                        Ok(_) => {
-                            let sampling = self.stats_top_in_flight.load(Ordering::Acquire)
-                                || self.last_stats_top.is_some_and(|checked| {
-                                    checked.elapsed() < std::time::Duration::from_secs(10)
-                                });
-                            if sampling {
-                                IslandStatsProcesses::Loading
-                            } else {
-                                IslandStatsProcesses::Empty
-                            }
-                        }
-                        Err(_) => IslandStatsProcesses::Unavailable,
-                    }
-                };
-                let process_status_message = match &processes {
-                    IslandStatsProcesses::Ready(_) => None,
-                    IslandStatsProcesses::Loading => Some(loc::t("StatsSamplingProcesses")),
-                    IslandStatsProcesses::Empty => Some(loc::t("StatsTopProcessesEmpty")),
-                    IslandStatsProcesses::Unavailable => Some(loc::t("SystemDataUnavailable")),
-                };
-                spec.stats = Some(IslandStatsDetail {
-                    metrics,
-                    processes_title: loc::t("StatsTopProcesses"),
-                    process_memory_label: loc::t("StatsRamShort"),
-                    processes,
-                    process_status_message,
-                });
-                spec
+                )
             }
             "netspeed" => {
                 let down = network_speed_text(self.net.rx_bps);
@@ -2514,6 +2464,14 @@ impl WidgetRuntime {
         };
         spec.rows.truncate(4);
         spec.actions.truncate(3);
+        if let Some(live) = self.island_live_detail(id, settings) {
+            // The live card's only control is its channel link; setup and error cards
+            // without a link keep the refresh / settings actions.
+            if let Some(link) = &live.link {
+                spec.actions = vec![act("open", link.label.clone(), true)];
+            }
+            spec.live = Some(live);
+        }
         spec
     }
 
@@ -2860,8 +2818,23 @@ impl WidgetRuntime {
                 }
                 true
             }
+            // Windows exposes no public Do Not Disturb toggle; open its settings page.
+            ("quicksettings", "dnd") => {
+                pins::launch("ms-settings:notifications".to_owned());
+                true
+            }
             ("keyboard", "next_layout") => {
                 self.cycle_keyboard_layout(true);
+                true
+            }
+            ("twitch" | "kick" | "social_youtube", "open") => {
+                let Some(link) = self
+                    .island_live_detail(id, settings)
+                    .and_then(|live| live.link)
+                else {
+                    return false;
+                };
+                pins::launch(link.url);
                 true
             }
             ("social_youtube", "refresh") => {

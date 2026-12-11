@@ -63,6 +63,12 @@ pub(crate) fn foreground_monitor_or_cursor_fallback() -> usize {
 
 /// Posted by `win_key_hook` for `Win+1..9`/`Win+0` (`wParam = slot index 0..9`, `lParam = shift_down`).
 pub(crate) const WM_APP_WIN_SLOT: u32 = WM_APP + 0x23;
+pub(crate) const WIN_TRAY_FOCUS: usize = usize::MAX;
+static TRAY_KEYBOARD_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_tray_keyboard_gate(settings: &DockSettings) {
+    TRAY_KEYBOARD_ENABLED.store(settings.show_tray_button, Ordering::Relaxed);
+}
 /// Posted by `win_key_hook` when Dynamic Island intercepts hardware volume keys.
 pub(crate) const WM_APP_VOLUME_KEY: u32 = WM_APP + 0x24;
 /// Core Audio reported a new output level (`VolumeWatcher::take_level`).
@@ -1019,6 +1025,18 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
             }
         }
 
+        let replacement = crate::taskbar_consent::replacement_enabled();
+        let shortcut = if replacement
+            && TRAY_KEYBOARD_ENABLED.load(Ordering::Relaxed)
+            && info.vk_code == 0x42
+            && ctrl_down >= 0
+            && shift_down >= 0
+            && !alt_down
+        {
+            Some(WIN_TRAY_FOCUS)
+        } else {
+            win_slot_shortcut_index(replacement, info.vk_code, ctrl_down, alt_down)
+        };
         // `Win+1..9` (and `Win+Shift+1..9` for new instance): intercept and dispatch
         // to the primary dock's corresponding slot only while OpenTaskbar replaces
         // the native Windows taskbar; alongside it Explorer keeps handling them.
@@ -1027,12 +1045,7 @@ pub unsafe extern "system" fn win_key_hook(code: i32, wparam: WPARAM, lparam: LP
         if is_key_down
             && !injected
             && (win_down || buffered_at_entry.is_some())
-            && let Some(slot_idx) = win_slot_shortcut_index(
-                crate::taskbar_consent::replacement_enabled(),
-                info.vk_code,
-                ctrl_down,
-                alt_down,
-            )
+            && let Some(slot_idx) = shortcut
         {
             WIN_COMBO_CONSUMED.with(|flag| flag.set(true));
             let shift_held = isize::from(shift_down < 0);
@@ -1533,11 +1546,6 @@ pub fn run(mut settings: DockSettings) {
         // out and resolve tray menus through `explorer_tray` (UI Automation).
         #[cfg(not(feature = "store"))]
         crate::platform::live_tray::start();
-        // Host pinned tray icons from the first frame; live pin changes are reconciled in
-        // `reload_settings_live()`. Without this, icons only appeared after a settings edit.
-        if !settings.user_pinned_background_apps.is_empty() {
-            crate::platform::tray_host::start_host(&settings.user_pinned_background_apps);
-        }
 
         let auto_hide = settings.auto_hide != AutoHideMode::Disabled;
         let initial_pins = load_effective_pins(&settings);
@@ -1894,6 +1902,7 @@ pub fn run(mut settings: DockSettings) {
         let edge_hook: HHOOK =
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(edge_reveal_hook), hinstance, 0) };
         // The Escape hook is installed on demand when a dock item drag starts.
+        set_tray_keyboard_gate(&settings);
         sync_keyboard_hook(keyboard_hook_required_for(&settings));
         let alert_hook = install_notification_alert_hook();
 
