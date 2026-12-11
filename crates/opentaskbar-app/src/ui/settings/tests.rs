@@ -450,7 +450,7 @@ fn prepared_backup_import_commits_themes_only_on_commit() {
         std::fs::read(root.join("current.json")).unwrap(),
         br#"{"Id":"catppuccin"}"#
     );
-    assert!(staging_folders(&root).is_empty());
+    assert_eq!(staging_folders(&root).len(), 0);
     std::fs::remove_dir_all(&root).unwrap();
 }
 

@@ -1117,7 +1117,7 @@ fn invalid_backups_are_pruned_to_a_bounded_count() {
         "expected at most 5 retained backups, got {}: {backups:?}",
         backups.len()
     );
-    assert!(!backups.is_empty());
+    assert_ne!(backups.len(), 0);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -2307,9 +2307,9 @@ fn detect_hotkey_conflicts_catches_collisions_across_all_three_slots() {
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     settings.set_island_toggle_hotkey("Esc".to_owned());
-    assert!(settings.detect_hotkey_conflicts().is_empty());
+    assert_eq!(settings.detect_hotkey_conflicts().len(), 0);
     settings.set_island_toggle_hotkey("Backspace".to_owned());
-    assert!(settings.detect_hotkey_conflicts().is_empty());
+    assert_eq!(settings.detect_hotkey_conflicts().len(), 0);
     assert!(settings.validate().is_empty(), "{:?}", settings.validate());
 
     // Invalid non-empty extra hotkeys are rejected by validate().

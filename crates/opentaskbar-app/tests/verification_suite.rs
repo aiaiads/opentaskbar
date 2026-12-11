@@ -1708,7 +1708,7 @@ fn disabled_features_stay_lazy_and_memory_bounded() {
         "NotificationMirror exceeded 12 entries: {}",
         mirror.recent().len()
     );
-    assert!(!mirror.recent().is_empty());
+    assert_ne!(mirror.recent().len(), 0);
     for entry in mirror.recent() {
         assert!(
             entry.body.chars().count() <= 200,
