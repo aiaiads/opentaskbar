@@ -46,9 +46,7 @@ fn preview_width_for_spec(
             };
             return (widgets::clock_width_dips(settings) * density).max(min_width);
         }
-        WidgetChipSpec::Weather { .. } => {
-            widgets::weather_width_dips(widgets::weather_compact(settings))
-        }
+        WidgetChipSpec::Weather { .. } => widgets::weather_width_dips_for(settings),
         WidgetChipSpec::Prayer { .. } => {
             let compact = widgets::setting_bool(settings, "PrayerCompactMode", false)
                 || resolve_widget_density(settings, "prayer") == WidgetDensityMode::Compact;
@@ -928,6 +926,7 @@ impl SettingsView {
             }
             WidgetChipSpec::Weather {
                 available,
+                icon_only,
                 icon_color,
                 kind,
                 temp,
@@ -943,8 +942,9 @@ impl SettingsView {
                             .overflow_hidden(),
                     )
                 } else {
-                    let show_range =
-                        today_range.is_some() && widgets::weather_show_range(chip_width);
+                    let show_range = !icon_only
+                        && today_range.is_some()
+                        && widgets::weather_show_range(chip_width);
                     let temp_size = if show_range { 18.0 } else { 15.0 };
                     let mut row = hrow(7.0)
                         .min_w_0()
@@ -977,22 +977,25 @@ impl SettingsView {
                                 .whitespace_nowrap()
                                 .flex_shrink_0(),
                         )
-                        .child(
-                            vcol(0.0)
-                                .flex_1()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .child(
-                                    txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, place)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden(),
-                                )
-                                .child(
-                                    txt(9.0, sub, condition)
-                                        .whitespace_nowrap()
-                                        .overflow_hidden(),
-                                ),
-                        );
+                        .when(icon_only, |row| row.w_full().justify_center())
+                        .when(!icon_only, |row| {
+                            row.child(
+                                vcol(0.0)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .child(
+                                        txt_w(10.0, gpui::FontWeight::SEMIBOLD, fg, place)
+                                            .whitespace_nowrap()
+                                            .overflow_hidden(),
+                                    )
+                                    .child(
+                                        txt(9.0, sub, condition)
+                                            .whitespace_nowrap()
+                                            .overflow_hidden(),
+                                    ),
+                            )
+                        });
                     if let Some(range) = today_range.filter(|_| show_range) {
                         // Secondary info: extra breathing room around the divider and muted
                         // high/low so the current temperature + city stay the focal point.
@@ -1486,9 +1489,24 @@ impl SettingsView {
                         || (raw.to_owned(), String::new()),
                         |(n, u)| (n.to_owned(), u.to_owned()),
                     );
+                    let num_w = crate::dock::dcomp::compact_netspeed_number_width(
+                        chip_width,
+                        fonts::scaled_size(30.0),
+                    );
                     hrow(if compact { 2.0 } else { 4.0 })
-                        .child(icon_glyph(glyph, 9.0, crate::design::gpui_rgba(tint, 0xff)))
-                        .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, num))
+                        .child(
+                            icon_glyph(glyph, 9.0, crate::design::gpui_rgba(tint, 0xff))
+                                .when(compact, |icon| icon.w(px(10.5))),
+                        )
+                        .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, num).when(
+                            compact,
+                            |number| {
+                                number
+                                    .w(px(num_w))
+                                    .flex_shrink_0()
+                                    .text_align(gpui::TextAlign::Right)
+                            },
+                        ))
                         .child(txt(9.5, sub, unit))
                 };
                 let lane_bg = if is_dark { 0xffff_ff0c } else { 0x0000_000a };
@@ -2800,26 +2818,40 @@ mod tests {
     }
 
     #[test]
-    fn compact_weather_preview_uses_the_compact_width_and_hides_the_range() {
-        use opentaskbar_core::settings::DockSettings;
+    fn compact_weather_preview_distinguishes_density_and_icon_only() {
+        use opentaskbar_core::settings::{DockSettings, WidgetDensityMode};
 
-        let mut settings = DockSettings::default();
+        let mut settings = DockSettings {
+            global_widget_density: WidgetDensityMode::Compact,
+            ..Default::default()
+        };
+        let runtime = widgets::WidgetRuntime::default();
+        let spec = runtime.chip_spec("weather", &settings, true);
+        let density = opentaskbar_core::settings::widget_density_for(&settings, "weather");
+        let width = preview_width_for_spec(&spec, 196.0, &settings, density);
+        assert_eq!(width, widgets::weather_width_dips(true));
+        assert!(!widgets::weather_show_range(width));
+        assert!(matches!(
+            spec,
+            WidgetChipSpec::Weather {
+                icon_only: false,
+                ..
+            }
+        ));
+
         settings
             .extra
             .insert("WeatherCompactMode".into(), serde_json::Value::Bool(true));
-        let spec = WidgetChipSpec::Weather {
-            sky_time: crate::dock::dynamic_island::SkyTime::default(),
-            available: true,
-            icon_color: (0, 0, 0),
-            kind: crate::widgets::WeatherKind::Clear,
-            temp: "22°".to_owned(),
-            place: "Istanbul".to_owned(),
-            condition: "Clear".to_owned(),
-            today_range: Some("18° / 24°".to_owned()),
-        };
-        let width = preview_width_for_spec(&spec, 196.0, &settings, 1.0);
-        assert_eq!(width, widgets::weather_width_dips(true));
-        assert!(!widgets::weather_show_range(width));
+        let spec = runtime.chip_spec("weather", &settings, true);
+        let icon_only_width = preview_width_for_spec(&spec, 196.0, &settings, density);
+        assert_eq!(icon_only_width, 90.0);
+        assert!(matches!(
+            spec,
+            WidgetChipSpec::Weather {
+                icon_only: true,
+                ..
+            }
+        ));
     }
 
     #[test]

@@ -160,7 +160,27 @@ pub struct IslandDetailRender<'a> {
     pub stats: Option<&'a crate::widgets::IslandStatsDetail>,
 }
 
+/// Keep the compact network unit column fixed, with room for the speed-test units.
+/// The remaining width is for the right-aligned number, after the arrow and gaps.
+pub(crate) fn compact_netspeed_number_width(width: f32, unit_width: f32) -> f32 {
+    // Left inset, arrow slot, number/unit gap and right inset.
+    (width - 8.0 - 12.5 - 2.0 - 5.0 - unit_width).max(1.0)
+}
+
 /// Reserve 28 DIPs for the 22 DIP halo and retain eight DIPs of text padding.
 pub(crate) fn chip_motif_fits(width: f32, content_end: f32, chrome: ChipChrome) -> bool {
     chrome != ChipChrome::Bare && width >= 120.0 && content_end + 36.0 <= width
+}
+
+#[cfg(test)]
+mod netspeed_layout_tests {
+    use super::*;
+
+    #[test]
+    fn compact_network_reserves_the_same_unit_column_for_both_rows() {
+        assert_eq!(compact_netspeed_number_width(88.0, 30.0), 30.5);
+        assert_eq!(compact_netspeed_number_width(98.0, 30.0), 40.5);
+        assert_eq!(compact_netspeed_number_width(88.0, 40.0), 20.5);
+        assert_eq!(compact_netspeed_number_width(48.0, 40.0), 1.0);
+    }
 }
