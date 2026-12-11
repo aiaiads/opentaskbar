@@ -2108,3 +2108,50 @@ fn island_chips_render_idle_without_hover_or_press_background() {
         "Dynamic Island widget chips must not paint a hover background overlay"
     );
 }
+
+#[test]
+fn clock_notes_drawer_keeps_upper_columns_stable_and_fits_inside_panel() {
+    let base = island_clock_detail_layout(
+        FIXED_WIDTH_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        CLOCK_EXPANDED_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+    );
+    let expanded = island_clock_detail_layout_with_notes(
+        FIXED_WIDTH_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        CLOCK_EXPANDED_HEIGHT_DIPS + CLOCK_NOTES_DRAWER_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+        Some(2),
+    );
+    let base_c = base.clock.as_ref().expect("base clock layout");
+    let exp_c = expanded.clock.as_ref().expect("expanded clock layout");
+    assert_eq!(base_c.time_rect, exp_c.time_rect);
+    assert_eq!(base_c.cal_grid, exp_c.cal_grid);
+    assert!(base_c.notes_drawer.is_none());
+
+    let drawer = exp_c.notes_drawer.as_ref().expect("notes drawer layout");
+    assert!(drawer.divider_y > exp_c.cal_grid.3);
+    assert!(drawer.heading_rect.1 >= drawer.divider_y);
+    assert!(drawer.close_btn.0 >= drawer.heading_rect.2);
+    assert_eq!(drawer.note_chips.len(), 2);
+    assert!(drawer.input_rect.3 <= expanded.panel.3);
+    assert!(drawer.add_btn.0 >= drawer.input_rect.2);
+    assert!(drawer.add_btn.2 <= expanded.panel.2);
+
+    // Clicking inside the calendar grid resolves an in-month day (1..=31).
+    let (gl, gt, gr, gb) = exp_c.cal_grid;
+    let mid_day = hit_clock_calendar_day(
+        exp_c.cal_grid,
+        2026,
+        12,
+        1,
+        (gl + gr) * 0.5,
+        (gt + gb) * 0.5,
+    );
+    assert!(mid_day.is_some_and(|d| (1..=31).contains(&d)));
+    assert_eq!(
+        hit_clock_calendar_day(exp_c.cal_grid, 2026, 12, 1, gl - 4.0, gt),
+        None
+    );
+}

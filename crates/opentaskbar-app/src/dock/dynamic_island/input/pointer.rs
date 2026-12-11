@@ -530,7 +530,13 @@ impl DynamicIslandWindow {
         let next_btn = self.hit_button(mx, my);
         let next_action = self.hit_action(mx, my);
         let next_media_bar = self.hit_media_progress_ratio(mx, my).is_some();
-        let chip_hit = if next_btn.is_none() && next_action.is_none() {
+        let next_clock_day = self.hit_clock_day(mx, my).map(|(_, _, d)| d);
+        let next_clock_drawer = self.hit_clock_drawer(mx, my);
+        let chip_hit = if next_btn.is_none()
+            && next_action.is_none()
+            && next_clock_day.is_none()
+            && next_clock_drawer.is_none()
+        {
             self.hit_chip(mx, my)
         } else {
             None
@@ -545,12 +551,16 @@ impl DynamicIslandWindow {
             || next_chip != self.hovered_chip
             || next_sub != self.hovered_widget_sub
             || next_media_bar != self.hovered_media_bar
+            || next_clock_day != self.clock_hovered_day
+            || next_clock_drawer != self.clock_hovered_drawer_target
         {
             self.hovered_btn = next_btn;
             self.hovered_action = next_action;
             self.hovered_chip = next_chip;
             self.hovered_widget_sub = next_sub;
             self.hovered_media_bar = next_media_bar;
+            self.clock_hovered_day = next_clock_day;
+            self.clock_hovered_drawer_target = next_clock_drawer;
             // Strip: while compact, focus follows the hovered chip for hover-expand and
             // the context menu; once expanded, focus stays locked until clicked.
             if !self.island.expanded
@@ -591,12 +601,16 @@ impl DynamicIslandWindow {
             || self.hovered_chip.is_some()
             || self.hovered_action.is_some()
             || self.hovered_media_bar
+            || self.clock_hovered_day.is_some()
+            || self.clock_hovered_drawer_target.is_some()
         {
             self.hovered_btn = None;
             self.hovered_chip = None;
             self.hovered_widget_sub = None;
             self.hovered_action = None;
             self.hovered_media_bar = false;
+            self.clock_hovered_day = None;
+            self.clock_hovered_drawer_target = None;
             self.render_all();
         }
         if self.settings.dynamic_island_auto_hide {
@@ -637,6 +651,28 @@ impl DynamicIslandWindow {
             self.drag_start_x = 0.0;
             self.render_all();
             return;
+        }
+        if let Some(target) = self.hit_clock_drawer(mx, my) {
+            self.drag_start_x = 0.0;
+            match target {
+                ClockDrawerTarget::Close => self.close_clock_notes_drawer(),
+                ClockDrawerTarget::Input => {
+                    self.set_clock_note_input_focused(true);
+                    self.render_all();
+                }
+                ClockDrawerTarget::Add => self.commit_clock_note(),
+                ClockDrawerTarget::DeleteNote(idx) => self.delete_clock_note(idx),
+            }
+            return;
+        }
+        if let Some(day) = self.hit_clock_day(mx, my) {
+            self.drag_start_x = 0.0;
+            self.toggle_clock_selected_day(day);
+            return;
+        }
+        if self.clock_note_input_focused {
+            self.set_clock_note_input_focused(false);
+            self.render_all();
         }
         if let Some(ratio) = self.hit_media_progress_ratio(mx, my) {
             self.drag_start_x = 0.0;
@@ -1046,6 +1082,159 @@ impl DynamicIslandWindow {
             }
             WidgetContextAction::Dock(_) | WidgetContextAction::None => {}
         }
+    }
+
+    pub(crate) fn hit_clock_day(&self, mx: f32, my: f32) -> Option<(i32, u32, u32)> {
+        if !self.island.expanded
+            || self.current_presentation() != Presentation::Full
+            || self.current_widget_id().map(registry::canonical_widget_id) != Some("clock")
+        {
+            return None;
+        }
+        let clock_layout = self.detail_layout.as_ref()?.clock.as_ref()?;
+        let info = widgets::telemetry::local_clock_info();
+        let day = hit_clock_calendar_day(
+            clock_layout.cal_grid,
+            info.year,
+            info.month,
+            info.first_day_of_week % 7,
+            mx,
+            my,
+        )?;
+        Some((info.year, info.month, day))
+    }
+
+    pub(crate) fn hit_clock_drawer(&self, mx: f32, my: f32) -> Option<ClockDrawerTarget> {
+        if !self.island.expanded
+            || self.current_presentation() != Presentation::Full
+            || self.current_widget_id().map(registry::canonical_widget_id) != Some("clock")
+        {
+            return None;
+        }
+        let drawer = self
+            .detail_layout
+            .as_ref()?
+            .clock
+            .as_ref()?
+            .notes_drawer
+            .as_ref()?;
+        if point_in_rect(mx, my, drawer.close_btn) {
+            return Some(ClockDrawerTarget::Close);
+        }
+        if point_in_rect(mx, my, drawer.add_btn) {
+            return Some(ClockDrawerTarget::Add);
+        }
+        if point_in_rect(mx, my, drawer.input_rect) {
+            return Some(ClockDrawerTarget::Input);
+        }
+        for (idx, &(_, del_rect)) in drawer.note_chips.iter().enumerate() {
+            if point_in_rect(mx, my, del_rect) {
+                return Some(ClockDrawerTarget::DeleteNote(idx));
+            }
+        }
+        None
+    }
+
+    pub(crate) fn set_clock_note_input_focused(&mut self, focused: bool) {
+        if self.clock_note_input_focused == focused {
+            return;
+        }
+        self.clock_note_input_focused = focused;
+        let hwnd = self.hwnd as HWND;
+        // SAFETY: `self.hwnd` is this island's live window on the UI thread.
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let next_ex = if focused {
+                ex & !(WS_EX_NOACTIVATE as isize)
+            } else {
+                ex | (WS_EX_NOACTIVATE as isize)
+            };
+            if next_ex != ex {
+                set_window_long_ptr(hwnd, GWL_EXSTYLE, next_ex);
+            }
+            if focused {
+                let _ = SetForegroundWindow(hwnd);
+                let _ = SetFocus(hwnd);
+            }
+        }
+    }
+
+    pub(crate) fn toggle_clock_selected_day(&mut self, day: (i32, u32, u32)) {
+        if self.clock_selected_day == Some(day) {
+            self.close_clock_notes_drawer();
+            return;
+        }
+        self.clock_selected_day = Some(day);
+        self.clock_note_draft.clear();
+        self.set_clock_note_input_focused(true);
+        self.position_window();
+        self.apply_glass_config();
+        self.chrome_key.clear();
+        self.detail_key.clear();
+        self.render_all();
+    }
+
+    pub(crate) fn close_clock_notes_drawer(&mut self) {
+        let was_open = self.clock_selected_day.take().is_some();
+        self.clock_note_draft.clear();
+        self.clock_hovered_drawer_target = None;
+        self.clock_note_ids.clear();
+        self.set_clock_note_input_focused(false);
+        if was_open {
+            self.position_window();
+            self.apply_glass_config();
+            self.chrome_key.clear();
+            self.detail_key.clear();
+            self.render_all();
+            self.arm_auto_close();
+        }
+    }
+
+    pub(crate) fn handle_char(&mut self, code_unit: u32) {
+        if !self.clock_note_input_focused || self.clock_selected_day.is_none() {
+            return;
+        }
+        let Some(ch) = char::from_u32(code_unit) else {
+            return;
+        };
+        if ch.is_control() || self.clock_note_draft.chars().count() >= 120 {
+            return;
+        }
+        self.clock_note_draft.push(ch);
+        self.render_all();
+    }
+
+    pub(crate) fn commit_clock_note(&mut self) {
+        let Some(day) = self.clock_selected_day else {
+            return;
+        };
+        let text = self.clock_note_draft.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        if let Ok(save_res) = self.runtime.get().reminders.add_note(day, &text) {
+            if let Err(err) = save_res {
+                opentaskbar_core::log::warn(format!(
+                    "Could not persist Dynamic Island calendar note: {err}"
+                ));
+            }
+            self.clock_note_draft.clear();
+            self.detail_key.clear();
+            self.render_all();
+        }
+    }
+
+    pub(crate) fn delete_clock_note(&mut self, idx: usize) {
+        let Some(&id) = self.clock_note_ids.get(idx) else {
+            return;
+        };
+        if let Err(err) = self.runtime.get().reminders.remove(id) {
+            opentaskbar_core::log::warn(format!(
+                "Could not remove Dynamic Island calendar note: {err}"
+            ));
+        }
+        self.detail_key.clear();
+        self.render_all();
     }
 
     /// Middle-click quick action on a Dynamic Island chip (e.g. instant hardware mic mute on
