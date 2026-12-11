@@ -978,7 +978,7 @@ fn find_and_forward(
 pub fn forward_explorer_tray_context_menu(target: &ExplorerTrayTarget<'_>) -> ExplorerTrayForward {
     let mut source = POINT::default();
     // SAFETY: source is a valid cursor position out parameter.
-    if unsafe { GetCursorPos(&mut source) } == 0 {
+    if unsafe { GetCursorPos(&raw mut source) } == 0 {
         return ExplorerTrayForward::Unavailable;
     }
     forward_with_overflow_retry(target, TrayAction::ContextMenu, source, || true)
