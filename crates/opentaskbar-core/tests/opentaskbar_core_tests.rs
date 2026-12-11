@@ -92,7 +92,6 @@ const CS_SETTINGS_KEYS: &[&str] = &[
     "DateStyle",
     "StatsMeters",
     "ThemePack",
-    "ThemeApplicationIcons",
     "GlobalWidgetDensity",
     "WidgetDensityOverrides",
     "DockItemOrder",
@@ -157,7 +156,6 @@ const PROFILE_MANDATORY_KEYS: &[&str] = &[
     "DockWidthPercent",
     "Theme",
     "ThemePack",
-    "ThemeApplicationIcons",
     "LauncherHotkey",
     "DockHotkey",
     "CustomLauncherHotkey",
@@ -186,7 +184,6 @@ fn representative_value(key: &str) -> Value {
         "SecondaryWidgets",
         "Clock24Hour",
         "ClockShowSeconds",
-        "ThemeApplicationIcons",
         "ShowSearchButton",
         "ShowTaskViewButton",
         "ShowTrayButton",
@@ -321,8 +318,8 @@ fn representative_value(key: &str) -> Value {
 }
 
 #[test]
-fn c1_contract_lists_all_118_reference_keys() {
-    assert_eq!(CS_SETTINGS_KEYS.len(), 118);
+fn c1_contract_lists_all_117_reference_keys() {
+    assert_eq!(CS_SETTINGS_KEYS.len(), 117);
     let unique: BTreeSet<_> = CS_SETTINGS_KEYS.iter().copied().collect();
     assert_eq!(
         unique.len(),

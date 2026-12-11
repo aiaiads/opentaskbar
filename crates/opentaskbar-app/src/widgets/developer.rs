@@ -156,6 +156,11 @@ pub(crate) fn poll(settings: &DockSettings, reloaded: bool) {
             feed.credential_stamp = credential_stamp;
             feed.generation = feed.generation.wrapping_add(1);
             feed.next_poll = None;
+            if credentials_changed {
+                // A rotated credential gets a clean slate: the previous
+                // token's rate-limit cooldown must not park the new one.
+                feed.cooldown = None;
+            }
             if identity_changed || repository_changed || credentials_changed {
                 feed.cached.clear();
             } else {
@@ -1378,6 +1383,56 @@ mod tests {
             dock_cells: [1; HEATMAP_DOCK_DAYS],
             flyout_cells: vec![u8::from(today > 0); HEATMAP_FLYOUT_DAYS],
         }
+    }
+
+    #[test]
+    fn credential_rotation_clears_the_rate_limit_cooldown() {
+        // Regression (W-05): a rotated credential must not inherit the
+        // previous token's rate-limit cooldown. `busy` is seeded so the poll
+        // exercises the credential-change branch and returns before any
+        // network spawn; the stale stamp is derived from the real secret
+        // file stamp so the test is independent of the host's secrets.
+        let group = Widget::Resend;
+        let actual_stamp = group
+            .secret_key()
+            .and_then(telemetry::secret_file_path)
+            .and_then(|path| std::fs::metadata(path).ok())
+            .and_then(|metadata| metadata.modified().ok());
+        let stale_stamp = Some(actual_stamp.map_or(SystemTime::UNIX_EPOCH, |stamp| {
+            stamp + Duration::from_hours(24)
+        }));
+        {
+            let mut feeds = FEEDS.lock().unwrap();
+            feeds.insert(
+                group,
+                Feed {
+                    widgets: vec![group],
+                    credential_stamp: stale_stamp,
+                    generation: 7,
+                    busy: true,
+                    cooldown: Some(Instant::now() + Duration::from_hours(1)),
+                    ..Default::default()
+                },
+            );
+            drop(feeds);
+        }
+        let mut settings = DockSettings::default();
+        settings.set_widget_enabled(group.id(), true);
+        poll(&settings, true);
+        let (cooldown, generation) = {
+            let feeds = FEEDS.lock().unwrap();
+            let feed = &feeds[&group];
+            let values = (feed.cooldown, feed.generation);
+            drop(feeds);
+            values
+        };
+        {
+            let mut feeds = FEEDS.lock().unwrap();
+            feeds.remove(&group);
+            drop(feeds);
+        }
+        assert_eq!(cooldown, None, "rotated credential starts un-cooled-down");
+        assert_eq!(generation, 8);
     }
 
     #[test]

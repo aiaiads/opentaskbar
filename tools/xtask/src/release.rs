@@ -126,6 +126,41 @@ fn validate(path: &Path, expected: u16) -> Result<(), String> {
     Ok(())
 }
 
+/// Fixed short asset names for the public release inventory. The release tag
+/// stays in the download URL path (`/download/<tag>/<name>`), so old releases
+/// remain addressable and `/releases/latest/download/<name>` resolves to the
+/// newest stable asset. MSIX keeps the conventional versioned name.
+pub(super) fn exe_name(arch: &str) -> String {
+    format!("OpenTaskbar-{arch}.exe")
+}
+
+pub(super) fn msi_name(arch: &str) -> String {
+    format!("OpenTaskbar-{arch}.msi")
+}
+
+pub(super) fn zip_name(arch: &str) -> String {
+    format!("OpenTaskbar-{arch}-portable.zip")
+}
+
+pub(super) fn msix_name(version: &str, arch: &str) -> String {
+    format!("OpenTaskbar_{version}.0_{arch}.msix")
+}
+
+/// Canonical descriptor filenames, matching the layout the consuming
+/// repositories expect: winget-pkgs manifest names and the Scoop bucket name.
+pub(super) const WINGET_VERSION_FILE: &str = "OpenTaskbar.OpenTaskbar.yaml";
+pub(super) const WINGET_INSTALLER_FILE: &str = "OpenTaskbar.OpenTaskbar.installer.yaml";
+pub(super) const WINGET_DEFAULT_FILE: &str = "OpenTaskbar.OpenTaskbar.locale.en-US.yaml";
+pub(super) const SCOOP_FILE: &str = "opentaskbar.json";
+
+pub(super) const TECHNICAL_FILES: [&str; 5] = [
+    "release-manifest.json",
+    WINGET_VERSION_FILE,
+    WINGET_INSTALLER_FILE,
+    WINGET_DEFAULT_FILE,
+    SCOOP_FILE,
+];
+
 fn target_for_arch(arch: &str) -> (&'static str, u16) {
     if arch == "x64" {
         ("x86_64-pc-windows-msvc", 0x8664)

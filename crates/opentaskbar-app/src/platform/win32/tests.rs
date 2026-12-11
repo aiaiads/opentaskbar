@@ -2,9 +2,9 @@ use super::{
     ContextAction, FULLSCREEN_SCAN_CACHE_TTL, FullscreenScanCache, FullscreenTops,
     MENU_CONTROL_CENTER, MENU_EXIT, MENU_FOCUS_MODE, MENU_NOTIFICATION_CENTER, MENU_RESTORE,
     MENU_SEARCH, MENU_SETTINGS, MENU_SHOW_DESKTOP, MENU_STACK_ADD_CUSTOM, MENU_TASKMGR,
-    MENU_WIDGET_REMOVE, MENU_WIDGET_SETTINGS, MenuEntry, MenuIcon, MonitorInfo, STACK_MENU_ADD,
-    STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE, WS_CAPTION, WS_THICKFRAME,
-    WidgetContextAction, build_dock_menu_entries, folder_stack_menu_entries,
+    MENU_TRAY_OVERFLOW, MENU_WIDGET_REMOVE, MENU_WIDGET_SETTINGS, MenuEntry, MenuIcon, MonitorInfo,
+    STACK_MENU_ADD, STACK_MENU_MANAGE, STACK_MENU_OPEN, STACK_MENU_REMOVE, WS_CAPTION,
+    WS_THICKFRAME, WidgetContextAction, build_dock_menu_entries, folder_stack_menu_entries,
     fullscreen_pid_on_monitor, fullscreen_scan_verdict, fullscreen_suppresses_dock,
     invalidate_stale_jump_lists, is_borderless_fullscreen_candidate, is_capture_app_overlay,
     jump_list_key, map_context_action, map_widget_context_action, monitor_from_raw, order_monitors,
@@ -363,6 +363,7 @@ fn dock_menu_assigns_distinct_icons_to_notifications_taskmgr_focus_and_profiles(
             MENU_SEARCH,
             MENU_CONTROL_CENTER,
             MENU_NOTIFICATION_CENTER,
+            MENU_TRAY_OVERFLOW,
             MENU_TASKMGR,
             MENU_SHOW_DESKTOP,
             MENU_RESTORE,
@@ -582,6 +583,7 @@ fn widget_context_menu_exposes_open_settings_above_remove() {
         MENU_SEARCH,
         MENU_CONTROL_CENTER,
         MENU_NOTIFICATION_CENTER,
+        MENU_TRAY_OVERFLOW,
         MENU_TASKMGR,
         MENU_SHOW_DESKTOP,
         MENU_SETTINGS,
@@ -653,15 +655,15 @@ fn island_widget_menu_exposes_details_and_pin_in_both_states() {
 #[test]
 fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
     use super::{
-        APP_MENU_ADMIN, APP_MENU_CLOSE, APP_MENU_NEW_WINDOW, APP_MENU_TERMINATE,
-        APP_MENU_TOGGLE_PIN, APP_NATIVE_MENU_ID_BASE, JUMPLIST_ID_BASE,
-        build_app_context_menu_sections, remap_app_native_entries,
+        APP_MENU_ADMIN, APP_MENU_CLOSE, APP_MENU_CREATE_GROUP, APP_MENU_NEW_WINDOW,
+        APP_MENU_RENAME_GROUP, APP_MENU_TERMINATE, APP_MENU_TOGGLE_PIN, APP_NATIVE_MENU_ID_BASE,
+        JUMPLIST_ID_BASE, build_app_context_menu_sections, remap_app_native_entries,
     };
     use std::collections::HashMap;
 
-    // Running & unpinned with no app-specific items: top is empty, bottom has exact 5 items.
+    // Running & unpinned with no app-specific items: top is empty, bottom has exact 6 items.
     let (top_empty, bottom_running) =
-        build_app_context_menu_sections(Vec::new(), Vec::new(), false, true);
+        build_app_context_menu_sections(Vec::new(), Vec::new(), false, true, false);
     assert!(top_empty.is_empty());
     let bottom_ids: Vec<u32> = bottom_running
         .iter()
@@ -676,9 +678,23 @@ fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
             APP_MENU_NEW_WINDOW,
             APP_MENU_ADMIN,
             APP_MENU_TOGGLE_PIN,
+            APP_MENU_CREATE_GROUP,
             APP_MENU_CLOSE,
             APP_MENU_TERMINATE,
         ]
+    );
+    // A group slot offers Rename group instead of Create group.
+    let (_, bottom_group) =
+        build_app_context_menu_sections(Vec::new(), Vec::new(), true, true, true);
+    assert!(
+        bottom_group.iter().any(
+            |entry| matches!(entry, MenuEntry::Item { id, .. } if *id == APP_MENU_RENAME_GROUP)
+        )
+    );
+    assert!(
+        !bottom_group.iter().any(
+            |entry| matches!(entry, MenuEntry::Item { id, .. } if *id == APP_MENU_CREATE_GROUP)
+        )
     );
     // Pin label dynamically reflects pinned state, and Terminate stays destructive.
     assert!(matches!(
@@ -686,15 +702,16 @@ fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
         MenuEntry::Item { label, .. } if *label == loc::t("PinApplication")
     ));
     assert!(matches!(
-        &bottom_running[4],
+        &bottom_running[5],
         MenuEntry::Item {
             destructive: true,
             ..
         }
     ));
 
-    // Not running & pinned: bottom has exact 3 items (no Close / Terminate) and shows Unpin.
-    let (_, bottom_stopped) = build_app_context_menu_sections(Vec::new(), Vec::new(), true, false);
+    // Not running & pinned: bottom has exact 4 items (no Close / Terminate) and shows Unpin.
+    let (_, bottom_stopped) =
+        build_app_context_menu_sections(Vec::new(), Vec::new(), true, false, false);
     let stopped_ids: Vec<u32> = bottom_stopped
         .iter()
         .map(|entry| match entry {
@@ -704,7 +721,12 @@ fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
         .collect();
     assert_eq!(
         stopped_ids,
-        vec![APP_MENU_NEW_WINDOW, APP_MENU_ADMIN, APP_MENU_TOGGLE_PIN]
+        vec![
+            APP_MENU_NEW_WINDOW,
+            APP_MENU_ADMIN,
+            APP_MENU_TOGGLE_PIN,
+            APP_MENU_CREATE_GROUP,
+        ]
     );
     assert!(matches!(
         &bottom_stopped[2],
@@ -736,7 +758,7 @@ fn app_context_menu_sections_keep_fixed_bottom_order_and_omit_empty_top() {
             )],
         ),
     ];
-    let (top, _) = build_app_context_menu_sections(jump, native, true, true);
+    let (top, _) = build_app_context_menu_sections(jump, native, true, true, false);
     assert_eq!(top.len(), 4);
     assert!(matches!(&top[0], MenuEntry::Item { label, .. } if label == "Store"));
     assert!(matches!(&top[1], MenuEntry::Submenu { label, .. } if label == "Recently Played"));

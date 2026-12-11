@@ -405,11 +405,36 @@ impl DynamicIslandWindow {
         self.handle_wheel(delta, horizontal, shift);
     }
 
-    pub(crate) fn save_and_broadcast(&self) {
-        if let Err(err) = settings::save_to(&settings::settings_path(), &self.settings) {
-            opentaskbar_core::log::error(format!("DynamicIsland settings save failed: {err}"));
-            return;
-        }
+    /// Persists island-originated edits through the same locked 3-way merge
+    /// the dock uses: the island snapshot is merged onto the latest file
+    /// (concurrent Settings edits survive), and a file that has become
+    /// unreadable aborts the write instead of being replaced by defaults.
+    /// (N1: previously this wrote the whole in-memory snapshot directly,
+    /// silently swallowing concurrent Settings changes and, if the file was
+    /// rejected, erasing the recoverable original.)
+    pub(crate) fn save_and_broadcast(&mut self) {
+        let baseline = self.settings_baseline.clone();
+        let edited = self.settings.clone();
+        let result = settings::update_settings(&settings::settings_path(), |loaded| match loaded {
+            Ok(latest) => settings::merge_edited_settings(&baseline, &edited, latest)
+                .map(Some)
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Some(edited.clone())),
+            Err(err) => Err(std::io::Error::new(
+                err.kind(),
+                format!("settings file became unreadable; refusing to overwrite it ({err})"),
+            )),
+        });
+        let merged = match result {
+            Ok(Some(merged)) => merged,
+            Ok(None) => return,
+            Err(err) => {
+                opentaskbar_core::log::error(format!("DynamicIsland settings save failed: {err}"));
+                return;
+            }
+        };
+        self.settings = merged.clone();
+        self.settings_baseline = merged;
         // SAFETY: `PostMessageW` is always asynchronous, even to same-thread
         // dock windows; `SendNotifyMessageW` would synchronously re-enter
         // `reload_settings_live` while `&mut DynamicIslandWindow` is still live.

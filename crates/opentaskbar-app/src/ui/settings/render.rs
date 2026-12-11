@@ -203,8 +203,12 @@ impl Render for SettingsView {
         let maximized = window.is_maximized();
         self.sync_settings_glass(window);
         self.sync_ai_identity_cache_for_page();
-        let t = UiTheme::for_settings_background(is_dark, self.settings.settings_background)
-            .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
+        let t = UiTheme::for_settings_background(
+            is_dark,
+            self.settings.settings_background,
+            self.settings.settings_opacity,
+        )
+        .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
         // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the
         // SpatialGlassHost clip), square on Windows 10. Exactly one crisp border: the glass
         // host's optical rim when it is active, otherwise a GPUI border on the root.
@@ -457,7 +461,6 @@ impl Render for SettingsView {
                 }
                 SettingsPage::Themes => self.render_themes(&t, is_dark, window, cx),
                 SettingsPage::AiAccounts => self.render_ai_accounts(&t, window, cx),
-                SettingsPage::Shortcuts => self.render_shortcuts(&t, cx),
                 SettingsPage::Preferences => self.render_preferences(&t, cx),
                 SettingsPage::About => self.render_about(&t),
             }
@@ -732,6 +735,9 @@ impl Render for SettingsView {
             search_query.clone()
         };
 
+        // Explicit-save model: Save stays dimmed until the in-memory settings
+        // actually differ from the saved baseline.
+        let settings_dirty = self.settings != self.saved_settings;
         let main = div()
             .flex_1()
             .min_w_0()
@@ -762,43 +768,126 @@ impl Render for SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
                             .text_color(rgba(t.text_secondary))
                             .child(header_subtitle),
                     ),
             )
             .when_some(self.save_error.clone(), |panel, reason| {
-                panel.child(
-                    div()
-                        .px(inset)
-                        .py(px(8.0))
-                        .bg(rgba(t.destructive_soft))
-                        .text_color(rgba(t.destructive))
-                        .text_size(px(fonts::scaled_size(13.0)))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(loc::t_fmt(
-                            "SettingsSaveErrorWithReason",
-                            &[&loc::t("SettingsSaveError"), &reason],
-                        ))
-                        // A rejected file blocks saving for the session. The only way
-                        // out is an explicit decision that backs the original up.
-                        .when(self.settings_unreadable.is_some(), |bar| {
-                            bar.child(button(
-                                "btn-settings-start-clean",
-                                &t,
-                                loc::t("SettingsStartClean"),
-                                ButtonVariant::Secondary,
-                                cx.listener(|this, _, _, cx| {
-                                    this.overwrite_rejected_settings(cx);
-                                }),
-                            ))
+                // A rejected file blocks saving for the session. The only way
+                // out is an explicit decision that backs the original up, so
+                // the banner carries the "Start clean" action while unreadable.
+                let action = self.settings_unreadable.is_some().then(|| {
+                    button(
+                        "btn-settings-start-clean",
+                        &t,
+                        loc::t("SettingsStartClean"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|_this, _, _, cx| {
+                            // Starting clean backs up and replaces the
+                            // rejected file in one click, so confirm
+                            // first (No is the default button).
+                            let title = loc::t("SettingsStartCleanConfirmTitle");
+                            let message = loc::t("SettingsStartCleanConfirmMessage");
+                            run_modal_then(
+                                cx,
+                                move || prompt::confirm_replace(&title, &message),
+                                move |this, confirmed, cx| {
+                                    if confirmed {
+                                        this.overwrite_rejected_settings(cx);
+                                    }
+                                },
+                            );
                         }),
-                )
+                    )
+                    .into_any_element()
+                });
+                panel.child(div().w_full().px(inset).py(px(8.0)).child(status_banner(
+                    &t,
+                    StatusBannerKind::Error,
+                    loc::t_fmt(
+                        "SettingsSaveErrorWithReason",
+                        &[&loc::t("SettingsSaveError"), &reason],
+                    ),
+                    action,
+                )))
             })
-            .child(scroll_wrap);
+            .child(scroll_wrap)
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w_full()
+                    .px(inset)
+                    .py(px(12.0))
+                    .border_t_1()
+                    .border_color(rgba(t.border))
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap(px(8.0))
+                    .child(div().flex_1())
+                    .when(settings_dirty, |bar| {
+                        bar.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .size(px(7.0))
+                                        .rounded(px(999.0))
+                                        .bg(rgba(t.warning))
+                                        .flex_shrink_0(),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
+                                        .text_color(rgba(t.text_secondary))
+                                        .child(loc::t("SettingsUnsavedChanges")),
+                                ),
+                        )
+                    })
+                    .when(!settings_dirty && self.saved_confirmation, |bar| {
+                        bar.child(
+                            div()
+                                .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
+                                .text_color(rgba(t.text_secondary))
+                                .child(loc::t("SettingsSaved")),
+                        )
+                    })
+                    // Cancel reverts to the last saved baseline and stays in
+                    // the window; it is disabled while there is nothing to
+                    // revert. This in-window revert needs no confirmation;
+                    // closing (X / Alt+F4) asks before discarding instead.
+                    .child(button_with_state(
+                        "btn-settings-cancel",
+                        &t,
+                        loc::t("Cancel"),
+                        ButtonVariant::Secondary,
+                        settings_dirty,
+                        cx.listener(|this, _, window, cx| {
+                            this.cancel_hotkey_recording(Self::window_hwnd(window) as isize, cx);
+                            this.discard_pending_changes(cx);
+                            cx.notify();
+                        }),
+                    ))
+                    .child(button_with_state(
+                        "btn-settings-save",
+                        &t,
+                        loc::t("Save"),
+                        ButtonVariant::Primary,
+                        settings_dirty,
+                        cx.listener(|this, _, _window, cx| {
+                            // Save writes to disk and stays open so more edits
+                            // can follow; the baseline update disables both
+                            // buttons until the next change. A failed write
+                            // (including the unreadable-file guard) surfaces
+                            // via the error banner.
+                            this.save_immediately(cx);
+                            cx.notify();
+                        }),
+                    )),
+            );
 
         // Header search: icon on the left, a native text input in the middle and a clear
         // button on the right. The input is outside the draggable titlebar region.
@@ -888,12 +977,10 @@ impl Render for SettingsView {
                         cx.stop_propagation();
                     }
                     "enter" => {
-                        if let Some(entry) = settings_search::search(
-                            &settings_search::catalog(),
-                            this.search_text.trim(),
-                        )
-                        .first()
-                        .cloned()
+                        if let Some(entry) =
+                            settings_search::search(&this.search_catalog(), this.search_text.trim())
+                                .first()
+                                .cloned()
                         {
                             this.open_search_result((*entry).clone(), cx);
                         }
@@ -999,12 +1086,14 @@ impl Render for SettingsView {
                             .cursor_pointer()
                             .hover(move |s| s.bg(rgba(close_hover)))
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel_hotkey_recording(
-                                    Self::window_hwnd(window) as isize,
-                                    cx,
-                                );
-                                this.flush_pending_save(cx);
-                                window.remove_window();
+                                // Same guarded close as Alt+F4: unsaved edits
+                                // are confirmed before being discarded; a
+                                // clean window closes without prompting.
+                                let handle = gpui::Window::window_handle(window);
+                                let hwnd = Self::window_hwnd(window) as isize;
+                                if this.request_window_close(handle, hwnd, cx) {
+                                    window.remove_window();
+                                }
                             }))
                             .child(caption_close_icon(t.text_primary)),
                     ),

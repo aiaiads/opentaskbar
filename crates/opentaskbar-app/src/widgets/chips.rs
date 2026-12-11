@@ -345,7 +345,7 @@ impl WidgetRuntime {
                     let (rows, session_row) = match ring {
                         AiUsageRing::Session => (vec![s_row, w_row], 0),
                         AiUsageRing::Weekly => (vec![w_row, s_row], 1),
-                        AiUsageRing::Highest => {
+                        AiUsageRing::Highest | AiUsageRing::Unknown => {
                             if match (w_used, s_used) {
                                 (Some(w), Some(s)) => w > s,
                                 (Some(_), None) => true,
@@ -372,7 +372,7 @@ impl WidgetRuntime {
                     let default_lbl = match ring {
                         AiUsageRing::Session => "5h",
                         AiUsageRing::Weekly => "7d",
-                        AiUsageRing::Highest => "30d",
+                        AiUsageRing::Highest | AiUsageRing::Unknown => "30d",
                     };
                     WidgetChipSpec::AiDual {
                         provider_id: ai.id,
@@ -390,7 +390,9 @@ impl WidgetRuntime {
                 "aiusage_opencode" => {
                     let order_labels = match ring {
                         AiUsageRing::Weekly => ["7d", "30d", "1h"],
-                        AiUsageRing::Session | AiUsageRing::Highest => ["1h", "7d", "30d"],
+                        AiUsageRing::Session | AiUsageRing::Highest | AiUsageRing::Unknown => {
+                            ["1h", "7d", "30d"]
+                        }
                     };
                     let mut cols: Vec<(String, String, Option<f32>, Rgb, String)> = order_labels
                         .into_iter()
@@ -793,7 +795,8 @@ impl WidgetRuntime {
                 if show_gpu_temp && let Some(c) = self.gpu_temp_c {
                     let unit = weather_unit(settings);
                     let unit_lbl = match unit {
-                        opentaskbar_core::settings::TemperatureUnit::Celsius => {
+                        opentaskbar_core::settings::TemperatureUnit::Celsius
+                        | opentaskbar_core::settings::TemperatureUnit::Unknown => {
                             loc::t("GpuCelsius")
                         }
                         opentaskbar_core::settings::TemperatureUnit::Fahrenheit => {
@@ -972,24 +975,12 @@ impl WidgetRuntime {
                 } else {
                     (String::new(), String::new())
                 };
-                let time_left = crate::dock::media_compact_enabled(settings).then(|| {
-                    if timeline_ready {
-                        let dur = dur_f64.round().max(0.0) as u64;
-                        let pos = (pos_f64.floor().max(0.0) as u64).min(dur);
-                        crate::dock::media_time_left_text(dur - pos)
-                    } else if has_media && snap.timeline_status.is_live() {
-                        loc::t("MediaLive")
-                    } else {
-                        String::new()
-                    }
-                });
                 WidgetChipSpec::Media {
                     title,
                     artist: snap.artist,
                     position_text,
                     duration_text,
                     progress,
-                    time_left,
                 }
             }
             "audio" => WidgetChipSpec::Audio {

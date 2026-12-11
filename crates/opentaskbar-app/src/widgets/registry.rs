@@ -346,7 +346,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "System & Hardware",
         136.0,
         false,
-        false,
+        true,
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
@@ -635,7 +635,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Media & Controls",
         244.0,
         true,
-        false,
+        true,
         HardwareNeed::Audio,
         ShrinkPriority::Normal,
     ),
@@ -646,7 +646,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Media & Controls",
         84.0,
         true,
-        false,
+        true,
         HardwareNeed::Audio,
         ShrinkPriority::Normal,
     ),
@@ -679,7 +679,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Media & Controls",
         216.0,
         true,
-        true,
+        false,
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
@@ -690,7 +690,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Media & Controls",
         60.0,
         true,
-        true,
+        false,
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
@@ -769,7 +769,7 @@ pub const BUILTINS: &[WidgetDescriptor] = &[
         "Productivity",
         132.0,
         true,
-        true,
+        false,
         HardwareNeed::None,
         ShrinkPriority::Normal,
     ),
@@ -1051,8 +1051,9 @@ pub fn descriptor_for(id: &str) -> Option<&'static WidgetDescriptor> {
     })
 }
 
-/// Authoritative `DockWidgetOption.HasSettings` answer. Settings UI call sites that still
-/// keep a local list should delegate here (see `FIXES-M.md` for the cross-agent call site).
+/// Authoritative `DockWidgetOption.HasSettings` answer, aligned with the Settings
+/// widget-card drawer: true exactly when the drawer renders widget-specific rows.
+/// The Settings UI gear button (`widget_has_card_drawer`) delegates here.
 pub fn descriptor_has_settings(id: &str) -> bool {
     descriptor_for(id).is_some_and(|w| w.has_settings)
 }
@@ -1160,13 +1161,13 @@ pub fn clock_width_dips(settings: &DockSettings) -> f32 {
     let date_w: f32 = match settings.date_style {
         ClockDateStyle::Hidden => 0.0,
         ClockDateStyle::ShortDateOnly => 60.0,
-        ClockDateStyle::DayAndShortDate => 78.0,
+        ClockDateStyle::DayAndShortDate | ClockDateStyle::Unknown => 78.0,
         ClockDateStyle::NumericDate => 78.0,
         ClockDateStyle::MonthDayWeekday => 78.0,
     };
     match settings.clock_date_layout {
         ClockDateLayout::Below => (32.0 + time_w.max(date_w) + 12.0).clamp(92.0, 128.0),
-        ClockDateLayout::Beside | ClockDateLayout::DateFirst => {
+        ClockDateLayout::Beside | ClockDateLayout::DateFirst | ClockDateLayout::Unknown => {
             (32.0 + time_w + 12.0 + date_w + 8.0).clamp(142.0, 224.0)
         }
     }

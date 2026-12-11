@@ -9,7 +9,10 @@ impl DockState {
         let (pill_cross_start, pill_cross_end) = axis.cross_span(pill);
         let pill_cross_center = (pill_cross_start + pill_cross_end) * 0.5;
         let edge = effective_edge(&self.settings);
-        let count = self.tray_pin_visuals.len();
+        // Never walk past the active pinned list: a refresh that removed a pin should
+        // already have rebuilt (pruned) the visuals, but clamp defensively so a
+        // stale count can never panic here; excess visuals are hidden below.
+        let count = self.tray_pin_visuals.len().min(self.active_tray_pins.len());
         for index in 0..count {
             let path = &self.active_tray_pins[index];
             let live_key = tray::live_pin_surface_key(path);
@@ -105,6 +108,10 @@ impl DockState {
             visual
                 .icon
                 .set_transform(scale, scale, icon_x * dpi, icon_y * dpi);
+        }
+        for visual in self.tray_pin_visuals.iter().skip(count) {
+            visual.bg.hide();
+            visual.icon.hide();
         }
     }
 

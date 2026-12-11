@@ -101,6 +101,32 @@ impl Drop for WirelessRefreshGuard {
     }
 }
 
+/// Releases the privacy poll's single-flight claim on worker exit, including
+/// panic unwind, so a wedged snapshot can never block later polls.
+pub struct PrivacyFlightGuard {
+    pub(crate) in_flight: Arc<AtomicBool>,
+}
+
+impl Drop for PrivacyFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight.store(false, Ordering::Release);
+    }
+}
+
+/// Releases a boolean single-flight claim on worker exit, including panic
+/// unwind. Same contract as [`PrivacyFlightGuard`], for the stats top-process
+/// sweep and the SystemInfo read whose `*_loading`/`in_flight` flags would
+/// otherwise wedge forever after one panic.
+pub struct BoolFlightGuard {
+    pub(crate) in_flight: Arc<AtomicBool>,
+}
+
+impl Drop for BoolFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight.store(false, Ordering::Release);
+    }
+}
+
 pub fn wireless_kind_to_bt(kind: wireless_battery::WirelessDeviceKind) -> BluetoothDeviceKind {
     match kind {
         wireless_battery::WirelessDeviceKind::Mouse => BluetoothDeviceKind::Mouse,
@@ -255,6 +281,7 @@ const REL_MARKETS: u64 = 1 << 19;
 const REL_UPTIME: u64 = 1 << 20;
 const REL_PRIVACY: u64 = 1 << 21;
 const REL_KICK: u64 = 1 << 22;
+const REL_FINANCE: u64 = 1 << 24;
 
 impl WidgetRuntime {
     /// Monotonic seconds on the media timeline clock.
@@ -645,6 +672,13 @@ impl WidgetRuntime {
         {
             mask |= REL_ANALYTICS;
         }
+        if settings.is_widget_enabled(telemetry::FinanceWidget::TotalRevenue.id())
+            || telemetry::FinanceWidget::PROVIDERS
+                .iter()
+                .any(|provider| settings.is_widget_enabled(provider.id()))
+        {
+            mask |= REL_FINANCE;
+        }
         mask
     }
 
@@ -869,6 +903,9 @@ impl WidgetRuntime {
         if released & REL_PRIVACY != 0 {
             self.privacy = telemetry::PrivacySnapshot::default();
             self.privacy_last_poll = None;
+            // Drop the receiver so a late worker result is discarded
+            // instead of resurrecting a disabled widget's snapshot.
+            self.privacy_rx = None;
             self.privacy_width = privacy_width_dips(false);
         }
         if released & REL_KICK != 0 {
@@ -890,8 +927,10 @@ impl WidgetRuntime {
                 full.shrink_to_fit();
             }
             if let Ok(mut in_flight) = self.ai_full_in_flight.lock() {
-                in_flight.clear();
-                in_flight.shrink_to_fit();
+                // Bump the generation so a full-detail worker started before
+                // the disable drops its result instead of resurrecting the
+                // cleared cache entry (and cannot release a newer claim).
+                in_flight.invalidate();
             }
             if let Ok(mut retry_at) = self.ai_full_retry_at.lock() {
                 retry_at.clear();
@@ -908,6 +947,11 @@ impl WidgetRuntime {
                 *slot = None;
             }
         }
+        if released & REL_FINANCE != 0 {
+            // Static cache: invalidation bumps generations so an in-flight
+            // fetch for the just-disabled provider is dropped on completion.
+            telemetry::invalidate_finance_cache(telemetry::FinanceWidget::TotalRevenue);
+        }
         if released & REL_SOCIAL_YOUTUBE != 0
             && let Ok(mut guard) = self.social.lock()
         {
@@ -917,12 +961,6 @@ impl WidgetRuntime {
                 ..Default::default()
             };
         }
-    }
-
-    /// Live 4-bar audio peak waveform of the collapsed media chip: flat while
-    /// nothing is playing.
-    pub fn compact_media_wave_bars(&self) -> [u8; 4] {
-        media_ext::sample_audio_waveform_bars(self.is_media_playing())
     }
 
     /// Live 4-bar audio peak waveform for the Dynamic Island media pill.
@@ -1038,20 +1076,28 @@ impl WidgetRuntime {
         let slot = Arc::clone(&self.system_info);
         let loading = Arc::clone(&self.system_info_loading);
         let live_update = Arc::clone(&self.stats_live_update);
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("otb-sysinfo".to_owned())
             .spawn(move || {
+                let _flight = BoolFlightGuard {
+                    in_flight: Arc::clone(&loading),
+                };
                 let info = super::system_info::SystemInfo::read();
                 if let Ok(mut guard) = slot.lock() {
                     *guard = Some(info);
                 }
-                loading.store(false, Ordering::Release);
                 if let Ok(guard) = live_update.lock()
                     && let Some(handle) = guard.as_ref()
                 {
                     handle.notify();
                 }
-            });
+            })
+            .is_ok();
+        if !spawned {
+            // The CAS claim above must be handed back, otherwise the missing
+            // worker wedges every later ensure call.
+            self.system_info_loading.store(false, Ordering::Release);
+        }
     }
 
     /// Samples every System Stats reading and its chart history. Runs on the
@@ -1230,13 +1276,28 @@ impl WidgetRuntime {
             self.brightness
                 .refresh_async(false, Some(self.brightness_live_notify_cb()));
         }
-        if settings.is_widget_enabled("privacy")
-            && self
+        if settings.is_widget_enabled("privacy") {
+            // Fold in a finished async poll first, then kick the next one
+            // when due. The ConsentStore walk itself never runs here.
+            if let Some(rx) = &self.privacy_rx {
+                match rx.try_recv() {
+                    Ok(snapshot) => {
+                        self.privacy = snapshot;
+                        self.privacy_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.privacy_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+            }
+            if self
                 .privacy_last_poll
                 .is_none_or(|t| now.duration_since(t) >= Duration::from_millis(2500))
-        {
-            self.privacy = telemetry::poll_privacy_snapshot();
-            self.privacy_last_poll = Some(now);
+            {
+                self.privacy_last_poll = Some(now);
+                self.spawn_privacy_poll();
+            }
         }
         if need_media {
             telemetry::refresh_media_session(&self.media_session, false);
@@ -1697,8 +1758,8 @@ impl WidgetRuntime {
             "clock" => clock_width_dips(settings),
             "weather" => weather_width_dips_for(settings),
             "prayer" => {
-                let compact = setting_bool(settings, "PrayerCompactMode", false)
-                    || opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
+                let compact =
+                    opentaskbar_core::settings::resolve_widget_density(settings, "prayer")
                         == WidgetDensityMode::Compact;
                 let hours =
                     setting_bool(settings, telemetry::PRAYER_COUNTDOWN_HOURS_SETTING, false);
@@ -1904,10 +1965,35 @@ impl WidgetRuntime {
         self.privacy.mood
     }
 
-    /// Immediately refreshes hardware microphone state and ConsentStore active apps.
+    /// Starts an immediate hardware microphone / ConsentStore refresh on the
+    /// privacy worker. The result folds into `self.privacy` on the next
+    /// tick; a poll already in flight satisfies the request.
     pub fn refresh_privacy_now(&mut self) {
-        self.privacy = telemetry::poll_privacy_snapshot();
         self.privacy_last_poll = Some(Instant::now());
+        self.spawn_privacy_poll();
+    }
+
+    /// Single-flight async privacy poll. The RAII guard releases the claim
+    /// on every exit path (including panic), and a spawn failure clears the
+    /// claim at once so the next tick can retry.
+    fn spawn_privacy_poll(&mut self) {
+        if self.privacy_rx.is_some() || self.privacy_in_flight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.privacy_rx = Some(rx);
+        let in_flight = Arc::clone(&self.privacy_in_flight);
+        let spawned = std::thread::Builder::new()
+            .name("widget-privacy".into())
+            .spawn(move || {
+                let _guard = PrivacyFlightGuard { in_flight };
+                let snapshot = telemetry::poll_privacy_snapshot();
+                let _ = tx.send(snapshot);
+            });
+        if spawned.is_err() {
+            self.privacy_rx = None;
+            self.privacy_in_flight.store(false, Ordering::Release);
+        }
     }
 
     /// Instant 1-click capture microphone mute/unmute toggle for the flyout button and
@@ -2303,6 +2389,9 @@ impl WidgetRuntime {
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-stats".to_owned())
             .spawn(move || {
+                let _flight = BoolFlightGuard {
+                    in_flight: Arc::clone(&in_flight),
+                };
                 let top = telemetry::sample_top_processes(5)
                     .into_iter()
                     .map(|proc| {

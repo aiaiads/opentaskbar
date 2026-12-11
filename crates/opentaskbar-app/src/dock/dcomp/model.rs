@@ -96,7 +96,7 @@ pub(crate) const GLASS_CHIP_RADIUS_DIPS: f32 = 12.0;
 
 impl ChipChrome {
     pub(crate) fn for_dock(settings: &opentaskbar_core::settings::DockSettings) -> Self {
-        use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle, SurfaceBackground};
+        use opentaskbar_core::settings::{DockShellStyle, GlassRimStyle};
 
         if settings.dock_shell_style == DockShellStyle::Bare {
             Self::FrostedPill
@@ -105,11 +105,6 @@ impl ChipChrome {
                 settings.glass_rim_style,
                 GlassRimStyle::GradientRim | GlassRimStyle::SoftHalo
             )
-            || settings
-                .active_shell_preset
-                .as_deref()
-                .and_then(design::shell_style::find_shell_preset)
-                .is_some_and(|preset| preset.surface == SurfaceBackground::Glass)
         {
             Self::Glass
         } else {
@@ -423,9 +418,6 @@ pub enum WidgetChipSpec {
         position_text: String,
         duration_text: String,
         progress: f32,
-        /// `Some` when the chip is the compact media chip opened up: the time
-        /// left replaces the timeline row (empty when the track has no length).
-        time_left: Option<String>,
     },
     /// `AudioWidget.xaml`: `[Speaker 16px] [12.5px SemiBold 67%]` (scroll adjusts, click opens mixer)
     Audio { volume: u32, muted: bool },
@@ -579,17 +571,6 @@ pub enum WidgetChipSpec {
 
 pub type AiQuotaRow = (String, Option<f32>, Rgb, String);
 
-/// A chip drawn between its compact summary and its full layout.
-#[derive(Clone, Copy, Debug)]
-pub struct ChipCollapse<'a> {
-    /// `0.0` collapsed, `1.0` fully expanded.
-    pub progress: f32,
-    /// Width the full layout is drawn at; the card clips it while narrower.
-    pub full_width_dips: f32,
-    pub caption: &'a str,
-    pub value: &'a str,
-}
-
 impl WidgetChipSpec {
     pub fn atmosphere(&self) -> Option<crate::dock::dynamic_island::SurfaceAtmosphere> {
         use crate::dock::dynamic_island::{AnalyticsAtmosphereKind, SurfaceAtmosphere};
@@ -703,7 +684,6 @@ impl WidgetChipSpec {
                 artist,
                 position_text,
                 duration_text,
-                time_left,
                 ..
             } => {
                 // Rewrite key using quantized progress (0.5% steps = 1/200) so fractional
@@ -712,7 +692,7 @@ impl WidgetChipSpec {
                 let hint = crate::widgets::chip_media_hint();
                 let _ = write!(
                     out,
-                    "Media|{title}|{artist}|{position_text}|{duration_text}|{time_left:?}|m={}:{}:{}:{:?}:{}:{}:{}:{:?}",
+                    "Media|{title}|{artist}|{position_text}|{duration_text}|m={}:{}:{}:{:?}:{}:{}:{}:{:?}",
                     hint.playing,
                     (hint.progress.clamp(0.0, 1.0) * 200.0).round() as u32,
                     hint.has_media,

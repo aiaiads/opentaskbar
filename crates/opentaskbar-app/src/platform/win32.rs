@@ -161,6 +161,7 @@ const MENU_SLEEP_PC: u32 = 1018;
 const MENU_NOTIFICATION_CENTER: u32 = 1019;
 const MENU_CONTROL_CENTER: u32 = 1020;
 const MENU_SCHEDULE_SHUTDOWN_PC: u32 = 1021;
+const MENU_TRAY_OVERFLOW: u32 = 1022;
 
 const MENU_PROFILE_APPLY_BASE: u32 = 6000;
 const MENU_PROFILE_APPLY_MAX: u32 = 6199;
@@ -177,6 +178,8 @@ const APP_MENU_ADMIN: u32 = 2003;
 const APP_MENU_TOGGLE_PIN: u32 = 2004;
 const APP_MENU_CLOSE: u32 = 2005;
 const APP_MENU_TERMINATE: u32 = 2006;
+const APP_MENU_CREATE_GROUP: u32 = 2007;
+const APP_MENU_RENAME_GROUP: u32 = 2008;
 const JUMPLIST_ID_BASE: u32 = 2300;
 const JUMPLIST_ID_MAX: u32 = 2399;
 /// The clicked app's own `GetMenu` / `GetSystemMenu` commands are remapped into
@@ -755,6 +758,7 @@ const STACK_MENU_OPEN: u32 = 4101;
 const STACK_MENU_ADD: u32 = 4102;
 const STACK_MENU_MANAGE: u32 = 4103;
 const STACK_MENU_REMOVE: u32 = 4104;
+const STACK_MENU_CONTENTS: u32 = 4105;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecycleBinAction {
@@ -766,6 +770,7 @@ pub enum RecycleBinAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FolderStackAction {
     OpenInExplorer,
+    ShowContents,
     AddFolder,
     RemoveFromDock,
     ManageInSettings,
@@ -1019,6 +1024,8 @@ pub enum ContextAction {
     RunDialog,
     Notifications,
     ControlCenter,
+    /// Opens (or closes) the Windows notification-area overflow of hidden icons.
+    TrayOverflow,
     DeviceManager,
     DiskManagement,
     ComputerManagement,
@@ -1044,6 +1051,7 @@ pub enum AppContextAction {
     TogglePin,
     ToggleGroup(usize),
     CreateGroup,
+    RenameGroup,
     Close,
     Terminate,
     /// Invoke a command from the clicked application's own menu on its window.
@@ -2352,6 +2360,7 @@ fn map_context_action(id: u32) -> ContextAction {
         MENU_RUN => ContextAction::RunDialog,
         MENU_NOTIFICATION_CENTER => ContextAction::Notifications,
         MENU_CONTROL_CENTER => ContextAction::ControlCenter,
+        MENU_TRAY_OVERFLOW => ContextAction::TrayOverflow,
         MENU_DEV_MGMT => ContextAction::DeviceManager,
         MENU_DISK_MGMT => ContextAction::DiskManagement,
         MENU_COMP_MGMT => ContextAction::ComputerManagement,
@@ -2485,6 +2494,7 @@ fn build_dock_menu_entries(settings: &DockSettings, extra: Vec<MenuEntry>) -> Ve
             loc::t("NotificationCenter"),
             "Win+N",
         ),
+        MenuEntry::item(MENU_TRAY_OVERFLOW, MenuIcon::Layers, loc::t("WindowsTray")),
     ]);
 
     // Group 3: Windows Tools
@@ -2890,6 +2900,7 @@ pub(crate) fn build_app_context_menu_sections(
     native_entries: Vec<MenuEntry>,
     pinned: bool,
     running: bool,
+    is_group: bool,
 ) -> (Vec<MenuEntry>, Vec<MenuEntry>) {
     let mut top = Vec::new();
     for entry in jump_entries {
@@ -2933,6 +2944,19 @@ pub(crate) fn build_app_context_menu_sections(
             },
         ),
     ];
+    if is_group {
+        bottom.push(MenuEntry::item(
+            APP_MENU_RENAME_GROUP,
+            MenuIcon::Layers,
+            loc::t("RenameGroup"),
+        ));
+    } else {
+        bottom.push(MenuEntry::item(
+            APP_MENU_CREATE_GROUP,
+            MenuIcon::Layers,
+            loc::t("NewGroup"),
+        ));
+    }
     if running {
         bottom.push(MenuEntry::item(
             APP_MENU_CLOSE,
@@ -2957,6 +2981,7 @@ pub fn show_app_context_menu(
     app_launch_path: &str,
     pinned: bool,
     running: bool,
+    is_group: bool,
     settings: &DockSettings,
     anchor: Option<crate::ui::menu::MenuAnchor>,
 ) -> AppContextAction {
@@ -3068,7 +3093,7 @@ pub fn show_app_context_menu(
     };
 
     let (top_entries, bottom_entries) =
-        build_app_context_menu_sections(jump_entries, native_entries, pinned, running);
+        build_app_context_menu_sections(jump_entries, native_entries, pinned, running, is_group);
 
     let icon_loader: Option<menu::MenuIconLoader> = if pending_jump_icons.is_empty() {
         None
@@ -3130,6 +3155,8 @@ pub fn show_app_context_menu(
         APP_MENU_NEW_WINDOW => AppContextAction::NewWindow,
         APP_MENU_ADMIN => AppContextAction::RunAsAdmin,
         APP_MENU_TOGGLE_PIN => AppContextAction::TogglePin,
+        APP_MENU_CREATE_GROUP => AppContextAction::CreateGroup,
+        APP_MENU_RENAME_GROUP => AppContextAction::RenameGroup,
         APP_MENU_CLOSE => AppContextAction::Close,
         APP_MENU_TERMINATE => AppContextAction::Terminate,
         id if (JUMPLIST_ID_BASE..=JUMPLIST_ID_MAX).contains(&id) => {
@@ -3224,6 +3251,11 @@ fn folder_stack_menu_entries(folder_name: &str) -> Vec<MenuEntry> {
     };
     vec![
         MenuEntry::item(STACK_MENU_OPEN, MenuIcon::Folder, open_label),
+        MenuEntry::item(
+            STACK_MENU_CONTENTS,
+            MenuIcon::Layers,
+            loc::t("StackShowContents"),
+        ),
         MenuEntry::Separator,
         MenuEntry::item(STACK_MENU_ADD, MenuIcon::Plus, loc::t("AddStack")),
         MenuEntry::item(STACK_MENU_MANAGE, MenuIcon::Settings, loc::t("Settings")),
@@ -3250,6 +3282,7 @@ pub fn show_folder_stack_context_menu(
     .unwrap_or(0)
     {
         STACK_MENU_OPEN => FolderStackAction::OpenInExplorer,
+        STACK_MENU_CONTENTS => FolderStackAction::ShowContents,
         STACK_MENU_ADD => FolderStackAction::AddFolder,
         STACK_MENU_MANAGE => FolderStackAction::ManageInSettings,
         STACK_MENU_REMOVE => FolderStackAction::RemoveFromDock,

@@ -141,20 +141,22 @@ pub fn slot_attention_pose(
     )
 }
 
-/// Returns `Some(target_idx)` when a dragged pinned icon's center sits inside
-/// the center 40% (`0.30..=0.70`) merge zone of another pinned slot; returns
-/// `None` in the outer 30%/30% reorder zones or for unpinned slots.
+/// Returns `Some(target_idx)` when a dragged icon's center sits inside the
+/// center 40% (`0.30..=0.70`) merge zone of another app slot; returns `None`
+/// in the outer 30%/30% reorder zones. A span entry with non-positive width
+/// marks a non-app slot, which can neither be dragged into a merge nor be a
+/// merge target; pinning is irrelevant because a formed group slot is
+/// already born pinned.
 pub fn drag_merge_zone_target(
     spans: &[(f32, f32)],
-    pinned_flags: &[bool],
     drag_idx: usize,
     center_x: f32,
 ) -> Option<usize> {
-    if !pinned_flags.get(drag_idx).copied().unwrap_or(false) {
+    if spans.get(drag_idx).is_none_or(|&(_, width)| width <= 0.0) {
         return None;
     }
     for (idx, &(left, width)) in spans.iter().enumerate() {
-        if idx == drag_idx || width <= 0.0 || !pinned_flags.get(idx).copied().unwrap_or(false) {
+        if idx == drag_idx || width <= 0.0 {
             continue;
         }
         let rel = (center_x - left) / width;
@@ -729,6 +731,128 @@ pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
     }
 }
 
+/// Cache key for one group member's icon surface, mirroring
+/// [`slot_icon_key`]'s Chromium-profile rule for a member that has no slot
+/// of its own in the collapsed strip.
+pub fn group_member_icon_key(member: &GroupMemberIcon) -> Option<Cow<'_, str>> {
+    if let Some(id) = member.aumid.as_deref()
+        && let Some(hwnd) = member.rep_hwnd.filter(|&hwnd| hwnd != 0)
+        && (is_chromium_pwa_aumid(id)
+            || member
+                .icon_candidates
+                .iter()
+                .any(|source| is_chromium_browser_exe(source)))
+    {
+        return Some(Cow::Owned(format!(
+            "hwnd:{hwnd}:{}",
+            id.to_ascii_lowercase()
+        )));
+    }
+    let source = member.icon_source.trim();
+    if !source.is_empty() {
+        Some(Cow::Borrowed(source))
+    } else {
+        member
+            .rep_hwnd
+            .filter(|&hwnd| hwnd != 0)
+            .map(|hwnd| Cow::Owned(format!("hwnd:{hwnd}")))
+    }
+}
+
+/// One cell of a group slot's adaptive mosaic, as fractions of the slot's
+/// icon rect: center + square size. The gap between cells (and therefore
+/// the breathing room inside the fixed slot rect) scales with the rect,
+/// so member count never changes dock layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MosaicCell {
+    pub center_x: f32,
+    pub center_y: f32,
+    pub size: f32,
+}
+
+/// Adaptive mosaic layout for `count` group members: 1 = full icon,
+/// 2 = side-by-side pair, 3 = one over two, 4+ = 2x2 grid of the first
+/// four members. Never returns more than four cells.
+#[must_use]
+pub fn group_mosaic_cells(count: usize) -> Vec<MosaicCell> {
+    const CELL: f32 = 0.44;
+    const LO: f32 = 0.26;
+    const HI: f32 = 0.74;
+    match count {
+        0 => Vec::new(),
+        1 => vec![MosaicCell {
+            center_x: 0.5,
+            center_y: 0.5,
+            size: 1.0,
+        }],
+        2 => vec![
+            MosaicCell {
+                center_x: LO,
+                center_y: 0.5,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: 0.5,
+                size: CELL,
+            },
+        ],
+        3 => vec![
+            MosaicCell {
+                center_x: 0.5,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: LO,
+                center_y: HI,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: HI,
+                size: CELL,
+            },
+        ],
+        _ => vec![
+            MosaicCell {
+                center_x: LO,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: LO,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: LO,
+                center_y: HI,
+                size: CELL,
+            },
+            MosaicCell {
+                center_x: HI,
+                center_y: HI,
+                size: CELL,
+            },
+        ],
+    }
+}
+
+/// Desired column count for the group flyout grid at `member_count` tiles:
+/// pairs/triples stay in one row, four forms a balanced 2x2, larger groups
+/// use up to four columns and scroll vertically inside the flyout.
+#[must_use]
+pub fn group_flyout_columns(member_count: usize) -> usize {
+    match member_count {
+        0 | 1 => 1,
+        2 => 2,
+        3 => 3,
+        4 => 2,
+        _ => 4,
+    }
+}
+
 /// Chrome's live window icon already contains a profile avatar in the right
 /// half of its artwork (top on Windows 11, bottom on Windows 10). Place a
 /// native taskbar overlay over that same area, including for Chrome web apps
@@ -863,10 +987,14 @@ pub fn group_member_matches_window(member_path: &str, window: &RunningWindow) ->
             return true;
         }
     }
-    !w_aumid.is_empty()
+    (!w_aumid.is_empty()
         && member.to_ascii_lowercase().contains(r"\windowsapps\")
         && pins::resolve_windowsapps_aumid(member)
-            .is_some_and(|resolved| resolved.eq_ignore_ascii_case(w_aumid))
+            .is_some_and(|resolved| resolved.eq_ignore_ascii_case(w_aumid)))
+        // Last resort, only after every fast path missed: the member spec may be
+        // another persisted form of the window's exe (e.g. a `.lnk` whose target
+        // is the exe). `pin_specs_match` resolves such cross-form specs.
+        || pin_specs_match(member, w_exe)
 }
 
 pub fn group_member_matches_slot(
@@ -906,7 +1034,82 @@ pub fn group_member_matches_slot(
     {
         return true;
     }
-    false
+    // Last resort, only after every fast path missed: the member spec and the
+    // slot launch path may be different persisted forms of the same app (a
+    // `.lnk` shortcut vs its resolved exe, or a packaged AppsFolder target).
+    if pin_specs_match(member, &slot.launch_path) {
+        return true;
+    }
+    // `pin_specs_match` builds pins from paths, which needs the files to exist;
+    // an in-memory pin model already carrying the shortcut's resolved target
+    // covers the same cross-form match without touching the filesystem. The
+    // target is also compared directly because `spec_matches_pin` only consults
+    // it for packaged pins, while a classic shortcut pin has no AUMID.
+    pins.iter().any(|pin| {
+        let target_matches = |spec: &str| {
+            pin.target_exe.as_deref().is_some_and(|target| {
+                let target = target.trim();
+                !target.is_empty()
+                    && !is_frame_host_exe(target)
+                    && target.eq_ignore_ascii_case(spec)
+            })
+        };
+        (pins::spec_matches_pin(member, pin) || target_matches(member))
+            && (pins::spec_matches_pin(slot.launch_path.trim(), pin)
+                || target_matches(slot.launch_path.trim()))
+    })
+}
+
+/// Windows of a combined group list that belong to the primary (first)
+/// member: the running entry matches the primary member spec, or the
+/// window is the slot's representative (primary by construction in
+/// `collapse_app_groups`). Other members' windows are never included.
+pub fn primary_group_close_windows(
+    windows: &[(usize, u32)],
+    primary_path: Option<&str>,
+    rep_hwnd: Option<isize>,
+    running: &[RunningWindow],
+) -> Vec<(usize, u32)> {
+    let primary_path = primary_path.filter(|path| !path.trim().is_empty());
+    windows
+        .iter()
+        .copied()
+        .filter(|&(hwnd, _)| {
+            primary_path.is_some_and(|path| {
+                running
+                    .iter()
+                    .find(|window| window.hwnd == hwnd)
+                    .is_some_and(|window| group_member_matches_window(path, window))
+            }) || rep_hwnd.is_some_and(|rep| rep == hwnd as isize)
+        })
+        .collect()
+}
+
+/// Windows a middle-click Close closes for `slot`: every window for an
+/// ordinary slot, but only the primary member's for a group slot (a group
+/// combines different apps, so "close all" must never span members).
+pub fn middle_click_close_windows(
+    slot: &DockSlot,
+    settings: &DockSettings,
+    running: &[RunningWindow],
+) -> Vec<(usize, u32)> {
+    let windows: Vec<(usize, u32)> = slot.windows.iter().map(|w| (w.hwnd, w.pid)).collect();
+    let Some(group_index) = slot.group_index else {
+        return windows;
+    };
+    let primary_path = settings
+        .app_groups
+        .get(group_index)
+        .and_then(|group| group.executable_paths.first())
+        .map(String::as_str)
+        .filter(|path| !path.trim().is_empty())
+        .or_else(|| {
+            slot.group_members
+                .first()
+                .map(|member| member.launch_path.as_str())
+                .filter(|path| !path.trim().is_empty())
+        });
+    primary_group_close_windows(&windows, primary_path, slot.rep_hwnd, running)
 }
 
 pub fn group_member_title(member_path: &str, slots: &[DockSlot]) -> String {
@@ -1217,10 +1420,12 @@ pub fn build_slots_for(
                     alert_badge,
                     badge,
                     group_index: None,
+                    group_id: String::new(),
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
                     secondary_label: None,
+                    group_members: Vec::new(),
                 });
             }
         } else {
@@ -1345,10 +1550,12 @@ pub fn build_slots_for(
                     alert_badge,
                     badge,
                     group_index: None,
+                    group_id: String::new(),
                     secondary_icon_source: None,
                     secondary_icon_candidates: Vec::new(),
                     secondary_rep_hwnd: None,
                     secondary_label: None,
+                    group_members: Vec::new(),
                 });
             }
         }
@@ -1409,10 +1616,12 @@ pub fn build_slots_for(
             alert_badge: 0,
             badge,
             group_index: None,
+            group_id: String::new(),
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
             secondary_label: None,
+            group_members: Vec::new(),
         });
     }
 
@@ -1480,10 +1689,12 @@ pub fn build_slots_for(
             alert_badge: 0,
             badge,
             group_index: None,
+            group_id: String::new(),
             secondary_icon_source: None,
             secondary_icon_candidates: Vec::new(),
             secondary_rep_hwnd: None,
             secondary_label: None,
+            group_members: Vec::new(),
         });
     }
 
@@ -1492,8 +1703,9 @@ pub fn build_slots_for(
 }
 
 /// Collapses multi-app groups (`settings.app_groups` with >= 2 members) into
-/// single stacked slots in the app strip: 1st member icon in front, 2nd
-/// member icon stacked behind, combined running windows/badges.
+/// single slots in the app strip: an adaptive mosaic of the first four
+/// members in group order (see `group_mosaic_cells`), combined running
+/// windows/badges.
 pub fn collapse_app_groups(
     slots: &mut Vec<DockSlot>,
     settings: &DockSettings,
@@ -1579,6 +1791,29 @@ pub fn collapse_app_groups(
             )
         };
 
+        let resolved: Vec<_> = group
+            .executable_paths
+            .iter()
+            .map(|path| resolve_member(path))
+            .collect();
+        let group_members: Vec<GroupMemberIcon> = resolved
+            .iter()
+            .zip(&group.executable_paths)
+            .map(
+                |((launch, aumid, source, candidates, rep_hwnd, label), path)| GroupMemberIcon {
+                    launch_path: if launch.trim().is_empty() {
+                        path.clone()
+                    } else {
+                        launch.clone()
+                    },
+                    aumid: aumid.clone(),
+                    icon_source: source.clone(),
+                    icon_candidates: candidates.clone(),
+                    rep_hwnd: *rep_hwnd,
+                    label: label.clone(),
+                },
+            )
+            .collect();
         let (
             primary_launch,
             primary_aumid,
@@ -1586,9 +1821,8 @@ pub fn collapse_app_groups(
             primary_candidates,
             primary_hwnd,
             _,
-        ) = resolve_member(&group.executable_paths[0]);
-        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) =
-            resolve_member(&group.executable_paths[1]);
+        ) = resolved[0].clone();
+        let (_, _, sec_icon_source, sec_candidates, sec_hwnd, sec_label) = resolved[1].clone();
 
         let mut combined_windows = Vec::new();
         let mut is_foreground = false;
@@ -1652,10 +1886,12 @@ pub fn collapse_app_groups(
                 .and_then(|o| o.attention_started),
             alert_badge,
             group_index: Some(gidx),
+            group_id: group.id.clone(),
             secondary_icon_source: (!sec_icon_source.trim().is_empty()).then_some(sec_icon_source),
             secondary_icon_candidates: sec_candidates,
             secondary_rep_hwnd: sec_hwnd,
             secondary_label: Some(sec_label),
+            group_members,
         };
 
         if let Some(&first_idx) = member_indices.first() {
