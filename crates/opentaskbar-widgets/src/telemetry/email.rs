@@ -35,12 +35,64 @@ pub enum EmailAccountState {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmailProvider {
+    Gmail,
+    Outlook,
+    #[default]
+    Generic,
+}
+
+impl EmailProvider {
+    /// Infers the email provider brand from an account address.
+    #[must_use]
+    pub fn from_address(address: &str) -> Self {
+        let trimmed = address.trim();
+        let Some((_, domain)) = trimmed.rsplit_once('@') else {
+            return Self::Generic;
+        };
+        let domain = domain.to_ascii_lowercase();
+        if domain == "gmail.com" || domain == "googlemail.com" {
+            Self::Gmail
+        } else if !domain.is_empty() {
+            // Microsoft Graph connects Outlook.com and Microsoft 365 work/company domains.
+            Self::Outlook
+        } else {
+            Self::Generic
+        }
+    }
+
+    #[must_use]
+    pub const fn brand_name(self) -> &'static str {
+        match self {
+            Self::Gmail => "Gmail",
+            Self::Outlook => "Outlook",
+            Self::Generic => "Email",
+        }
+    }
+
+    #[must_use]
+    pub const fn inbox_url(self) -> &'static str {
+        match self {
+            Self::Gmail => "https://mail.google.com/mail/u/0/#inbox",
+            Self::Outlook | Self::Generic => "https://outlook.office.com/mail/",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmailAccountSnapshot {
     pub address: String,
     pub unread_count: Option<u32>,
     pub state: EmailAccountState,
     pub stale: bool,
+}
+
+impl EmailAccountSnapshot {
+    #[must_use]
+    pub fn provider(&self) -> EmailProvider {
+        EmailProvider::from_address(&self.address)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

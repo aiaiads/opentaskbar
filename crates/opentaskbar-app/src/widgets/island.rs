@@ -885,6 +885,235 @@ impl WidgetRuntime {
         }
     }
 
+    /// Expands `"email"` into per-account Dynamic Island pages (`"email:0"`, `"email:1"`, ...)
+    /// when multiple email accounts are connected.
+    pub fn expand_email_pages(&self, widget_ids: &[String]) -> Vec<String> {
+        let display = email_activity_display_from_shared(&self.email_activity);
+        email::expand_email_island_pages(widget_ids, &display.accounts)
+    }
+
+    /// Builds the dedicated Pack 7 expanded Dynamic Island detail payload when `widget_id`
+    /// is one of `email` (or `email:<idx>`), `todo`, `filedrop`, `keyboard`, or `screenshot`.
+    pub fn pack7_island_detail(
+        &mut self,
+        widget_id: &str,
+        settings: &DockSettings,
+    ) -> Option<crate::dock::dcomp::IslandPack7Detail> {
+        use crate::dock::dcomp::{
+            IslandEmailDetail, IslandEmailRow, IslandFileDropDetail, IslandFileTile,
+            IslandKeyboardDetail, IslandKeyboardRow, IslandPack7Detail, IslandScreenshotDetail,
+            IslandTodoDetail, IslandTodoRow,
+        };
+
+        let id = if email::is_email_widget_id(widget_id) {
+            "email"
+        } else {
+            canonical_widget_id(widget_id)
+        };
+        match id {
+            "email" => {
+                let display = email_activity_display_from_shared(&self.email_activity);
+                let account = email::email_account_for_page(&display, widget_id);
+                let signed_out = email::email_page_needs_auth(&display, account);
+                let provider = account.map_or(
+                    telemetry::EmailProvider::Generic,
+                    telemetry::EmailAccountSnapshot::provider,
+                );
+                let provider_name = match provider {
+                    telemetry::EmailProvider::Gmail => "Gmail".to_owned(),
+                    telemetry::EmailProvider::Outlook => "Outlook".to_owned(),
+                    telemetry::EmailProvider::Generic => loc::t("WidgetEmail"),
+                };
+                let address = if signed_out {
+                    loc::t("EmailNotSignedIn")
+                } else {
+                    account.map(|a| a.address.clone()).unwrap_or_default()
+                };
+                let unread_count =
+                    account.and_then(|acct| acct.unread_count.filter(|_| !acct.stale));
+                let mut rows = Vec::new();
+                if !signed_out && let Some(acct) = account {
+                    let unread = unread_count.unwrap_or(0);
+                    let subject = if unread > 0 {
+                        loc::t_fmt("EmailUnreadCount", &[&unread.to_string()])
+                    } else {
+                        loc::t("EmailAvailable")
+                    };
+                    rows.push(IslandEmailRow {
+                        sender: acct.address.clone(),
+                        subject,
+                        time_label: loc::t("EmailInboxFolder"),
+                        unread: unread > 0,
+                        initials: email::email_avatar_initials(&acct.address),
+                        avatar_rgb: email::email_avatar_color(&acct.address),
+                    });
+                }
+                Some(IslandPack7Detail::Email(IslandEmailDetail {
+                    provider,
+                    provider_name,
+                    address,
+                    unread_count,
+                    signed_out,
+                    setup_title: loc::t("EmailNotConnectedTitle"),
+                    setup_message: loc::t("EmailSetupDescription"),
+                    setup_button: loc::t("EmailGoToSettings"),
+                    rows,
+                    folder_label: loc::t("EmailInboxFolder"),
+                    open_inbox_label: loc::t("EmailOpenInbox"),
+                    refresh_label: loc::t("AiUsageRefresh"),
+                }))
+            }
+            "todo" => {
+                let (tasks, remaining) = self.local_widget_store.lock().map_or_else(
+                    |_| (Vec::new(), 0usize),
+                    |store| {
+                        let all = store
+                            .data()
+                            .map(local_widgets::ordered_tasks)
+                            .unwrap_or_default();
+                        let remaining = all.iter().filter(|t| !t.completed).count();
+                        let rows = all
+                            .into_iter()
+                            .take(4)
+                            .map(|t| IslandTodoRow {
+                                id: t.id,
+                                title: t.title.clone(),
+                                completed: t.completed,
+                            })
+                            .collect();
+                        (rows, remaining)
+                    },
+                );
+                let remaining_label = if remaining == 0 {
+                    loc::t("TodoAllClear")
+                } else {
+                    loc::t_fmt("TodoRemainingCount", &[&remaining.to_string()])
+                };
+                Some(IslandPack7Detail::Todo(IslandTodoDetail {
+                    title: loc::t("WidgetTodo"),
+                    remaining_label,
+                    tasks,
+                    placeholder: loc::t("TodoAddPlaceholder"),
+                    submit_label: loc::t("TodoAddEnter"),
+                    empty_label: loc::t("TodoEmpty"),
+                }))
+            }
+            "filedrop" => {
+                let (files, total) = self.local_widget_store.lock().map_or_else(
+                    |_| (Vec::new(), 0usize),
+                    |store| {
+                        let entries = store
+                            .data()
+                            .map(local_widgets::ordered_file_drop_entries)
+                            .unwrap_or_default();
+                        let total = entries.len();
+                        let tiles = entries
+                            .into_iter()
+                            .take(3)
+                            .enumerate()
+                            .map(|(index, entry)| {
+                                let path = std::path::Path::new(&entry.path);
+                                let name = path
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().into_owned())
+                                    .filter(|s| !s.is_empty())
+                                    .unwrap_or_else(|| entry.path.clone());
+                                let ext = path
+                                    .extension()
+                                    .and_then(|s| s.to_str())
+                                    .map(str::to_ascii_lowercase)
+                                    .unwrap_or_default();
+                                let (ext_badge, badge_rgb) = match ext.as_str() {
+                                    "pdf" => ("PDF".to_owned(), (0xd6, 0x45, 0x45)),
+                                    "png" => ("PNG".to_owned(), (0x23, 0x87, 0x4a)),
+                                    "jpg" | "jpeg" => ("JPG".to_owned(), (0x23, 0x87, 0x4a)),
+                                    "zip" | "7z" | "rar" => ("ZIP".to_owned(), (0xb4, 0x58, 0x2a)),
+                                    "md" => ("MD".to_owned(), (0x5b, 0x61, 0x6d)),
+                                    "txt" => ("TXT".to_owned(), (0x5b, 0x61, 0x6d)),
+                                    other if !other.is_empty() => (
+                                        other
+                                            .chars()
+                                            .take(3)
+                                            .collect::<String>()
+                                            .to_ascii_uppercase(),
+                                        (0x6b, 0x72, 0x80),
+                                    ),
+                                    _ => ("FILE".to_owned(), (0x6b, 0x72, 0x80)),
+                                };
+                                let size_label = ext_badge.clone();
+                                IslandFileTile {
+                                    index,
+                                    name,
+                                    size_label,
+                                    ext_badge,
+                                    badge_rgb,
+                                }
+                            })
+                            .collect();
+                        (tiles, total)
+                    },
+                );
+                let count_label = if total == 0 {
+                    loc::t("FileDropEmpty")
+                } else if total == 1 {
+                    loc::t_fmt("FileDropCountOne", &[&total.to_string()])
+                } else {
+                    loc::t_fmt("FileDropCountMany", &[&total.to_string()])
+                };
+                Some(IslandPack7Detail::FileDrop(IslandFileDropDetail {
+                    title: loc::t("WidgetFileDrop"),
+                    count_label,
+                    clear_label: loc::t("FileDropClear"),
+                    drop_hint: loc::t("FileDropDropHere"),
+                    empty_label: loc::t("FileDropEmpty"),
+                    files,
+                }))
+            }
+            "keyboard" => {
+                let active_code = self.current_keyboard_code();
+                let active_hkl = telemetry::active_keyboard_hkl(self.keyboard_target_hwnd);
+                let layouts = self.cached_keyboard_layouts();
+                let mut rows: Vec<IslandKeyboardRow> = layouts
+                    .into_iter()
+                    .take(4)
+                    .map(|(hkl, code, display_name)| IslandKeyboardRow {
+                        active: (active_hkl != 0 && hkl == active_hkl) || code == active_code,
+                        hkl,
+                        code,
+                        display_name,
+                    })
+                    .collect();
+                if rows.is_empty() {
+                    rows.push(IslandKeyboardRow {
+                        hkl: active_hkl,
+                        code: active_code.clone(),
+                        display_name: active_code,
+                        active: true,
+                    });
+                }
+                Some(IslandPack7Detail::Keyboard(IslandKeyboardDetail {
+                    title: loc::t("WidgetKeyboardLayout"),
+                    rows,
+                }))
+            }
+            "screenshot" => {
+                let _ = settings;
+                Some(IslandPack7Detail::Screenshot(IslandScreenshotDetail {
+                    title: loc::t("WidgetScreenshot"),
+                    modes: [
+                        loc::t("ScreenshotModeRegion"),
+                        loc::t("ScreenshotModeWindow"),
+                        loc::t("ScreenshotModeFullscreen"),
+                    ],
+                    last_filename: widget_screenshot::last_screenshot_filename(),
+                    copy_label: loc::t("ScreenshotCopy"),
+                    folder_label: loc::t("ScreenshotFolder"),
+                }))
+            }
+            _ => None,
+        }
+    }
+
     /// Universal Dynamic Island expanded detail spec for every built-in and custom widget.
     pub fn island_detail_spec(
         &mut self,
@@ -893,6 +1122,8 @@ impl WidgetRuntime {
     ) -> IslandDetailSpec {
         let canonical = if custom_widgets::is_custom(widget_id) {
             widget_id.to_owned()
+        } else if email::is_email_widget_id(widget_id) {
+            "email".to_owned()
         } else {
             canonical_widget_id(widget_id).to_owned()
         };
@@ -1374,50 +1605,43 @@ impl WidgetRuntime {
             }
             "email" => {
                 let display = email_activity_display_from_shared(&self.email_activity);
-                let headline = display.total_unread.map_or_else(
-                    || loc::t(display.state_key),
-                    |count| loc::t_fmt("EmailUnreadCount", &[&count.to_string()]),
-                );
-                let connected = display.accounts.len();
-                let mut rows = Vec::new();
-                for account in display.accounts.iter().take(3) {
-                    rows.push(row(
-                        account.address.clone(),
-                        email_account_value(account),
-                        None,
-                    ));
-                }
-                if connected > 3 {
-                    rows.push(row(
-                        loc::t("EmailOtherAccounts"),
-                        (connected - 3).to_string(),
-                        None,
-                    ));
-                }
-                if rows.is_empty() {
-                    rows.push(row(
-                        loc::t("WidgetDetailState"),
-                        loc::t(display.state_key),
-                        None,
-                    ));
-                }
-                let mut actions = Vec::new();
-                if settings.email_client_id().is_empty() {
-                    actions.push(act("configure", loc::t("EmailConfigureClientId"), false));
+                let account = email::email_account_for_page(&display, widget_id);
+                let signed_out = email::email_page_needs_auth(&display, account);
+                let headline = if signed_out {
+                    loc::t("EmailNotConnectedTitle")
                 } else {
-                    actions.push(act("openinbox", loc::t("EmailOpenInbox"), false));
-                }
-                actions.push(act("refresh", loc::t("AiUsageRefresh"), true));
-                make_spec(
-                    headline,
-                    if connected == 0 {
-                        loc::t(display.state_key)
-                    } else {
-                        loc::t_fmt("EmailConnectedAccounts", &[&connected.to_string()])
-                    },
-                    rows,
-                    actions,
-                )
+                    account
+                        .and_then(|acct| acct.unread_count.filter(|_| !acct.stale))
+                        .map_or_else(
+                            || loc::t(display.state_key),
+                            |count| loc::t_fmt("EmailUnreadCount", &[&count.to_string()]),
+                        )
+                };
+                let subtitle = if signed_out {
+                    loc::t("EmailSetupDescription")
+                } else {
+                    account.map_or_else(|| loc::t(display.state_key), |acct| acct.address.clone())
+                };
+                let rows = if signed_out {
+                    vec![row(
+                        loc::t("WidgetDetailState"),
+                        loc::t("EmailNotConnectedTitle"),
+                        None,
+                    )]
+                } else if let Some(acct) = account {
+                    vec![row(acct.address.clone(), email_account_value(acct), None)]
+                } else {
+                    Vec::new()
+                };
+                let actions = if signed_out {
+                    vec![act("configure", loc::t("EmailGoToSettings"), true)]
+                } else {
+                    vec![
+                        act("openinbox", loc::t("EmailOpenInbox"), false),
+                        act("refresh", loc::t("AiUsageRefresh"), true),
+                    ]
+                };
+                make_spec(headline, subtitle, rows, actions)
             }
             "dayprogress" => {
                 let (day, week, year, left) = day_progress_metrics();
@@ -1614,7 +1838,7 @@ impl WidgetRuntime {
                     ],
                 )
             }
-            "quicknotes" | "todo" | "filedrop" => {
+            "quicknotes" => {
                 let summary = self.local_widget_store.lock().map_or_else(
                     |_| ("—".to_owned(), loc::t("LocalWidgetDataError"), true),
                     |store| {
@@ -1631,6 +1855,80 @@ impl WidgetRuntime {
                     vec![row(loc::t("WidgetDetailStatus"), summary.1, None)],
                     vec![act("open_settings", loc::t("Settings"), false)],
                 )
+            }
+            "todo" => {
+                let (tasks, remaining) = self.local_widget_store.lock().map_or_else(
+                    |_| (Vec::new(), 0usize),
+                    |store| {
+                        let all = store
+                            .data()
+                            .map(local_widgets::ordered_tasks)
+                            .unwrap_or_default();
+                        let remaining = all.iter().filter(|t| !t.completed).count();
+                        let items: Vec<(u64, String, bool)> = all
+                            .into_iter()
+                            .take(4)
+                            .map(|t| (t.id, t.title.clone(), t.completed))
+                            .collect();
+                        (items, remaining)
+                    },
+                );
+                let remaining_label = if remaining == 0 {
+                    loc::t("TodoAllClear")
+                } else {
+                    loc::t_fmt("TodoRemainingCount", &[&remaining.to_string()])
+                };
+                let mut actions: Vec<IslandDetailAction> = tasks
+                    .iter()
+                    .map(|(task_id, task_title, _)| {
+                        act(format!("toggle:{task_id}"), task_title.clone(), false)
+                    })
+                    .collect();
+                actions.push(act("open_flyout", loc::t("TodoAddEnter"), true));
+                let rows = tasks
+                    .iter()
+                    .map(|(_, task_title, done)| {
+                        row(task_title.clone(), if *done { "✓" } else { "" }, None)
+                    })
+                    .collect();
+                make_spec(loc::t("WidgetTodo"), remaining_label, rows, actions)
+            }
+            "filedrop" => {
+                let entries = self.local_widget_store.lock().map_or_else(
+                    |_| Vec::new(),
+                    |store| {
+                        store
+                            .data()
+                            .map(local_widgets::ordered_file_drop_entries)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .take(3)
+                            .map(|e| e.path.clone())
+                            .collect::<Vec<_>>()
+                    },
+                );
+                let mut actions = vec![
+                    act("clear", loc::t("FileDropClear"), false),
+                    act("open_flyout", loc::t("FileDropDropHere"), false),
+                ];
+                let mut rows = Vec::new();
+                for (idx, path) in entries.iter().enumerate() {
+                    let name = std::path::Path::new(path)
+                        .file_name()
+                        .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
+                    rows.push(row(name.clone(), String::new(), None));
+                    // Order matches `island_pack7_detail_layout`: remove-x before tile copy.
+                    actions.push(act(format!("remove:{idx}"), "×", false));
+                    actions.push(act(format!("copy:{idx}"), name, false));
+                }
+                let count_label = if entries.is_empty() {
+                    loc::t("FileDropEmpty")
+                } else if entries.len() == 1 {
+                    loc::t_fmt("FileDropCountOne", &["1"])
+                } else {
+                    loc::t_fmt("FileDropCountMany", &[&entries.len().to_string()])
+                };
+                make_spec(loc::t("WidgetFileDrop"), count_label, rows, actions)
             }
             "clipboardhistory" => {
                 let summary = self.local_widget_store.lock().map_or_else(
@@ -2107,24 +2405,38 @@ impl WidgetRuntime {
             ),
             "keyboard" => {
                 let code = self.current_keyboard_code();
+                let active_hkl = telemetry::active_keyboard_hkl(self.keyboard_target_hwnd);
                 let layouts = self.cached_keyboard_layouts();
                 let active_name = layouts
                     .iter()
-                    .find(|(_, c, _)| c == &code)
+                    .find(|(hkl, c, _)| (active_hkl != 0 && *hkl == active_hkl) || c == &code)
                     .map_or_else(|| code.clone(), |(_, _, d)| d.clone());
-                let mut rows: Vec<IslandDetailRow> = layouts
-                    .iter()
-                    .take(4)
-                    .map(|(_, c, d)| row(c.clone(), d.clone(), None))
-                    .collect();
+                let mut rows: Vec<IslandDetailRow> = Vec::new();
+                let mut actions: Vec<IslandDetailAction> = Vec::new();
+                for (hkl, c, d) in layouts.iter().take(4) {
+                    let is_active = (active_hkl != 0 && *hkl == active_hkl) || c == &code;
+                    rows.push(row(c.clone(), d.clone(), None));
+                    actions.push(act(format!("select:{hkl}"), d.clone(), is_active));
+                }
                 if rows.is_empty() {
                     rows.push(row(code.clone(), active_name.clone(), None));
+                    actions.push(act("next_layout", active_name.clone(), true));
                 }
+                make_spec(code, active_name, rows, actions)
+            }
+            "screenshot" => {
+                let last_name = widget_screenshot::last_screenshot_filename().unwrap_or_default();
                 make_spec(
-                    code,
-                    active_name,
-                    rows,
-                    vec![act("next_layout", loc::t("WidgetKeyboardLayout"), true)],
+                    loc::t("WidgetScreenshot"),
+                    last_name,
+                    Vec::new(),
+                    vec![
+                        act("mode_region", loc::t("ScreenshotModeRegion"), true),
+                        act("mode_window", loc::t("ScreenshotModeWindow"), false),
+                        act("mode_fullscreen", loc::t("ScreenshotModeFullscreen"), false),
+                        act("copy_last", loc::t("ScreenshotCopy"), false),
+                        act("open_folder", loc::t("ScreenshotFolder"), false),
+                    ],
                 )
             }
             "twitch" => {
@@ -2546,7 +2858,15 @@ impl WidgetRuntime {
             ),
         };
         spec.rows.truncate(4);
-        spec.actions.truncate(3);
+        let max_actions = if matches!(
+            id,
+            "email" | "todo" | "filedrop" | "keyboard" | "screenshot"
+        ) {
+            10
+        } else {
+            3
+        };
+        spec.actions.truncate(max_actions);
         if let Some(live) = self.island_live_detail(id, settings) {
             // The live card's only control is its channel link; setup and error cards
             // without a link keep the refresh / settings actions.
@@ -2567,6 +2887,8 @@ impl WidgetRuntime {
     ) -> bool {
         let id = if custom_widgets::is_custom(widget_id) {
             widget_id
+        } else if email::is_email_widget_id(widget_id) {
+            "email"
         } else {
             canonical_widget_id(widget_id)
         };
@@ -2695,13 +3017,100 @@ impl WidgetRuntime {
                 true
             }
             ("email", "openinbox") => {
-                pins::launch("https://outlook.office.com/mail/inbox".to_owned());
+                let display = email_activity_display_from_shared(&self.email_activity);
+                let url = email::email_account_for_page(&display, widget_id)
+                    .map_or(
+                        telemetry::EmailProvider::Outlook,
+                        telemetry::EmailAccountSnapshot::provider,
+                    )
+                    .inbox_url();
+                pins::launch(url.to_owned());
                 true
             }
             ("email", "configure") => {
                 crate::dock::spawn_settings_for_widget("email");
                 true
             }
+            ("todo", act_id) if act_id.starts_with("toggle:") => {
+                let Some(task_id) = act_id
+                    .strip_prefix("toggle:")
+                    .and_then(|s| s.parse::<u64>().ok())
+                else {
+                    return false;
+                };
+                if let Ok(mut store) = self.local_widget_store.lock() {
+                    let _ = store.transact(|data| {
+                        if let Some(task) = data.tasks().iter().find(|t| t.id == task_id) {
+                            let next = !task.completed;
+                            let _ = data.set_task_completed(task_id, next);
+                        }
+                        Ok(())
+                    });
+                    return true;
+                }
+                false
+            }
+            ("filedrop", "clear") => {
+                if let Ok(mut store) = self.local_widget_store.lock() {
+                    let _ = store.transact(|data| {
+                        data.clear_file_references();
+                        Ok(())
+                    });
+                    return true;
+                }
+                false
+            }
+            ("filedrop", act_id) if act_id.starts_with("remove:") => {
+                let Some(index) = act_id
+                    .strip_prefix("remove:")
+                    .and_then(|s| s.parse::<usize>().ok())
+                else {
+                    return false;
+                };
+                if let Ok(mut store) = self.local_widget_store.lock() {
+                    let target_id = store.data().and_then(|d| {
+                        local_widgets::ordered_file_drop_entries(d)
+                            .get(index)
+                            .map(|e| e.id)
+                    });
+                    if let Some(entry_id) = target_id {
+                        let _ = store.transact(|data| {
+                            let _ = data.delete_file_reference(entry_id);
+                            Ok(())
+                        });
+                        return true;
+                    }
+                }
+                false
+            }
+            ("filedrop", act_id) if act_id.starts_with("copy:") => {
+                let Some(index) = act_id
+                    .strip_prefix("copy:")
+                    .and_then(|s| s.parse::<usize>().ok())
+                else {
+                    return false;
+                };
+                if let Ok(store) = self.local_widget_store.lock()
+                    && let Ok(path) = local_widgets::file_drop_path_at(&store, index)
+                {
+                    copy_to_clipboard(&path);
+                    return true;
+                }
+                false
+            }
+            ("screenshot", "mode_region") => widget_screenshot::handle_screenshot_flyout_action(
+                widget_screenshot::SCREENSHOT_ACTION_SNIP,
+            ),
+            ("screenshot", "mode_window") => widget_screenshot::handle_screenshot_flyout_action(
+                widget_screenshot::SCREENSHOT_ACTION_WINDOW,
+            ),
+            ("screenshot", "mode_fullscreen") => {
+                widget_screenshot::handle_screenshot_flyout_action(
+                    widget_screenshot::SCREENSHOT_ACTION_INSTANT,
+                )
+            }
+            ("screenshot", "copy_last") => widget_screenshot::copy_last_screenshot_to_clipboard(),
+            ("screenshot", "open_folder") => widget_screenshot::open_screenshots_folder(),
             ("stopwatch", "toggle") => {
                 self.stopwatch_running = !self.stopwatch_running;
                 true
@@ -2918,6 +3327,23 @@ impl WidgetRuntime {
                     return false;
                 };
                 pins::launch(link.url);
+                true
+            }
+            ("keyboard", act_id) if act_id.starts_with("select:") => {
+                let Some(hkl) = act_id
+                    .strip_prefix("select:")
+                    .and_then(|s| s.parse::<isize>().ok())
+                else {
+                    return false;
+                };
+                if let Some(target) = self.keyboard_target_hwnd
+                    && target != 0
+                {
+                    telemetry::activate_keyboard_layout_for(target, hkl);
+                } else {
+                    telemetry::activate_keyboard_layout(hkl);
+                }
+                self.keyboard_layouts_cache = None;
                 true
             }
             ("social_youtube", "refresh") => {

@@ -20,6 +20,67 @@ pub const SCREENSHOT_ACTION_INSTANT: u32 = 1;
 pub const SCREENSHOT_ACTION_RECORD: u32 = 2;
 /// Flyout action ID: launch Windows Snipping Tool area selection (`Win+Shift+S`).
 pub const SCREENSHOT_ACTION_SNIP: u32 = 3;
+/// Capture the active foreground window to clipboard + Pictures.
+pub const SCREENSHOT_ACTION_WINDOW: u32 = 4;
+
+static LAST_SCREENSHOT_PATH: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Returns the filename of the most recent screenshot taken in this session, if any.
+#[must_use]
+pub fn last_screenshot_filename() -> Option<String> {
+    let guard = match LAST_SCREENSHOT_PATH.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    guard
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+fn record_last_screenshot_path(path: Option<&PathBuf>) {
+    if let Some(path) = path {
+        let mut guard = match LAST_SCREENSHOT_PATH.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *guard = Some(path.clone());
+    }
+}
+
+/// Opens the `Pictures\Screenshots` folder in File Explorer.
+pub fn open_screenshots_folder() -> bool {
+    let Some(dir) = screenshots_directory() else {
+        return false;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    crate::platform::pins::launch(dir.to_string_lossy().into_owned());
+    true
+}
+
+/// Copies the last captured screenshot PNG back to the Windows clipboard, if available.
+pub fn copy_last_screenshot_to_clipboard() -> bool {
+    let path = {
+        let guard = match LAST_SCREENSHOT_PATH.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.clone()
+    };
+    let Some(path) = path else {
+        return false;
+    };
+    let Ok(img) = image::open(&path) else {
+        return false;
+    };
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    if w == 0 || h == 0 {
+        return false;
+    }
+    let bottom_up = top_down_rgba_to_bottom_up_bgra(w as usize, h as usize, rgba.as_raw());
+    copy_dib_to_clipboard(w as i32, h as i32, &bottom_up).is_ok()
+}
 
 /// Widget descriptor for the screenshot widget.
 ///
@@ -124,6 +185,10 @@ pub fn handle_screenshot_flyout_action(action_id: u32) -> bool {
             }
             launched
         }
+        SCREENSHOT_ACTION_WINDOW => {
+            spawn_window_screenshot_capture();
+            true
+        }
         _ => false,
     }
 }
@@ -156,6 +221,49 @@ pub fn spawn_instant_screenshot_capture() {
             }
         })
         .ok();
+}
+
+/// Captures the active foreground window after a brief delay so the island/flyout settles.
+pub fn spawn_window_screenshot_capture() {
+    std::thread::Builder::new()
+        .name("otb-window-screenshot".into())
+        .spawn(|| {
+            std::thread::sleep(Duration::from_millis(120));
+            if let Err(err) = capture_foreground_window_screenshot() {
+                opentaskbar_core::log::error(format!("Window screenshot failed: {err}"));
+            }
+        })
+        .ok();
+}
+
+/// Captures the foreground window rectangle via GDI, copies to clipboard, and saves to `Pictures\Screenshots`.
+pub fn capture_foreground_window_screenshot() -> Result<Option<PathBuf>, String> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
+
+    // SAFETY: `GetForegroundWindow` and `GetWindowRect` are standard Win32 calls with a valid out RECT.
+    let rect = unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.is_null() {
+            None
+        } else {
+            let mut r = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(hwnd, &raw mut r) != 0 && r.right > r.left && r.bottom > r.top {
+                Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+            } else {
+                None
+            }
+        }
+    };
+    let Some((x, y, width, height)) = rect else {
+        return capture_instant_screenshot();
+    };
+    capture_screen_rect(x, y, width, height)
 }
 
 /// Triggers Windows native screen recording (`Win+Shift+R`) after flyout dismissal.
@@ -257,6 +365,19 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
     if width <= 0 || height <= 0 {
         return Err("invalid capture dimensions".to_owned());
     }
+    capture_screen_rect(x, y, width, height)
+}
+
+fn capture_screen_rect(x: i32, y: i32, width: i32, height: i32) -> Result<Option<PathBuf>, String> {
+    use windows_sys::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+        CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
+        SRCCOPY, SelectObject,
+    };
+
+    if width <= 0 || height <= 0 {
+        return Err("invalid capture dimensions".to_owned());
+    }
 
     let pixel_bytes = (width as usize)
         .checked_mul(height as usize)
@@ -338,6 +459,7 @@ pub fn capture_instant_screenshot() -> Result<Option<PathBuf>, String> {
     // Persist the PNG independently so a momentary clipboard lock from another app
     // (Clipboard History, Ditto, RDP) never discards the screenshot.
     let saved = save_screenshot_png(width as u32, height as u32, &bottom_up_bgra).ok();
+    record_last_screenshot_path(saved.as_ref());
     let clip_res = copy_dib_to_clipboard(width, height, &bottom_up_bgra);
     match (&clip_res, &saved) {
         (Ok(()), Some(path)) => {
@@ -482,6 +604,25 @@ fn bottom_up_bgra_to_top_down_rgba(width: usize, height: usize, bottom_up_bgra: 
             out[d + 1] = bottom_up_bgra[s + 1]; // G
             out[d + 2] = bottom_up_bgra[s]; // B
             out[d + 3] = 255; // Opaque alpha
+        }
+    }
+    out
+}
+
+/// Converts a top-down RGBA buffer into a bottom-up 32-bit BGRA DIB buffer for clipboard copy.
+fn top_down_rgba_to_bottom_up_bgra(width: usize, height: usize, top_down_rgba: &[u8]) -> Vec<u8> {
+    let row_bytes = width * 4;
+    let mut out = vec![0u8; row_bytes * height];
+    for y in 0..height {
+        let src_row = y * row_bytes;
+        let dst_row = (height - 1 - y) * row_bytes;
+        for x in 0..width {
+            let s = src_row + x * 4;
+            let d = dst_row + x * 4;
+            out[d] = top_down_rgba[s + 2]; // B
+            out[d + 1] = top_down_rgba[s + 1]; // G
+            out[d + 2] = top_down_rgba[s]; // R
+            out[d + 3] = 255;
         }
     }
     out

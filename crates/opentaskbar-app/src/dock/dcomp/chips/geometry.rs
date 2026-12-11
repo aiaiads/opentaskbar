@@ -166,6 +166,110 @@ pub struct IslandPrayerDetail {
     pub configured: bool,
 }
 
+/// One email row inside the expanded Dynamic Island Email card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandEmailRow {
+    pub sender: String,
+    pub subject: String,
+    pub time_label: String,
+    pub unread: bool,
+    pub initials: String,
+    pub avatar_rgb: (u8, u8, u8),
+}
+
+/// Email-specific expanded Dynamic Island card (Gmail / Outlook / signed-out setup).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandEmailDetail {
+    pub provider: crate::widgets::telemetry::EmailProvider,
+    pub provider_name: String,
+    pub address: String,
+    pub unread_count: Option<u32>,
+    pub signed_out: bool,
+    pub setup_title: String,
+    pub setup_message: String,
+    pub setup_button: String,
+    pub rows: Vec<IslandEmailRow>,
+    pub folder_label: String,
+    pub open_inbox_label: String,
+    pub refresh_label: String,
+}
+
+/// One task row inside the expanded Dynamic Island Todo card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandTodoRow {
+    pub id: u64,
+    pub title: String,
+    pub completed: bool,
+}
+
+/// Todo-specific expanded Dynamic Island card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandTodoDetail {
+    pub title: String,
+    pub remaining_label: String,
+    pub tasks: Vec<IslandTodoRow>,
+    pub placeholder: String,
+    pub submit_label: String,
+    pub empty_label: String,
+}
+
+/// One horizontal file tile inside the expanded Dynamic Island FileDrop card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandFileTile {
+    pub index: usize,
+    pub name: String,
+    pub size_label: String,
+    pub ext_badge: String,
+    pub badge_rgb: (u8, u8, u8),
+}
+
+/// FileDrop-specific expanded Dynamic Island card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandFileDropDetail {
+    pub title: String,
+    pub count_label: String,
+    pub clear_label: String,
+    pub drop_hint: String,
+    pub empty_label: String,
+    pub files: Vec<IslandFileTile>,
+}
+
+/// One selectable vertical row inside the expanded Dynamic Island KeyboardLayout card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandKeyboardRow {
+    pub hkl: isize,
+    pub code: String,
+    pub display_name: String,
+    pub active: bool,
+}
+
+/// KeyboardLayout-specific expanded Dynamic Island card (zero badges/hints clutter).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandKeyboardDetail {
+    pub title: String,
+    pub rows: Vec<IslandKeyboardRow>,
+}
+
+/// Screenshot-specific expanded Dynamic Island card (3 clean modes + compact last-capture row).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandScreenshotDetail {
+    pub title: String,
+    pub modes: [String; 3],
+    pub last_filename: Option<String>,
+    pub copy_label: String,
+    pub folder_label: String,
+}
+
+/// Expanded Dynamic Island detail data for Pack 7 widgets.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IslandPack7Detail {
+    Email(IslandEmailDetail),
+    Todo(IslandTodoDetail),
+    FileDrop(IslandFileDropDetail),
+    Keyboard(IslandKeyboardDetail),
+    Screenshot(IslandScreenshotDetail),
+}
+
 /// Everything `create_island_detail_surface` needs to draw the expanded detail card.
 pub struct IslandDetailRender<'a> {
     pub spec: &'a crate::widgets::IslandDetailSpec,
@@ -184,6 +288,7 @@ pub struct IslandDetailRender<'a> {
     pub stats: Option<&'a crate::widgets::IslandStatsDetail>,
     pub(crate) quotes: Option<&'a [crate::widgets::island_quotes::QuoteRow]>,
     pub live: Option<&'a crate::widgets::IslandLiveDetail>,
+    pub pack7: Option<&'a IslandPack7Detail>,
 }
 
 /// Keep the compact network unit column fixed, with room for the speed-test units.

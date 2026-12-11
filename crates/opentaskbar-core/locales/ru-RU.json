@@ -314,6 +314,13 @@
     "SettingDescWeatherPlace": "Введите район или квартал, чтобы получить более точный прогноз в большом городе."
   },
   "other": {
+    "TodoRemainingCount": "Осталось {0}",
+    "TodoAddEnter": "Добавить ↵",
+    "ScreenshotModeRegion": "Область",
+    "ScreenshotModeWindow": "Окно",
+    "ScreenshotModeFullscreen": "Весь экран",
+    "ScreenshotCopy": "Копировать",
+    "ScreenshotFolder": "Папка",
     "WorldClockRelativeHours": "{0} ч",
     "ClipboardCopied": "Скопировано",
     "StackShowContents": "Показать содержимое",
@@ -1934,7 +1941,14 @@
     "PrivacyGuardMicSettings": "Приватность микрофона",
     "PrivacyGuardCamSettings": "Приватность камеры",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Требуется вход",
+    "EmailGoToSettingsShort": "Настройки →",
+    "EmailNotSignedIn": "Вход не выполнен",
+    "EmailNotConnectedTitle": "Аккаунт не подключён",
+    "EmailSetupDescription": "Войдите в аккаунт в Настройках, чтобы видеть письма.",
+    "EmailGoToSettings": "Открыть Настройки →",
+    "EmailInboxFolder": "Входящие"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

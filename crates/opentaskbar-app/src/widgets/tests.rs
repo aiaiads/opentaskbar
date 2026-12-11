@@ -13,7 +13,6 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("battery", "System & Hardware"),
     ("bluetoothbattery", "System & Hardware"),
     ("storage", "System & Hardware"),
-    ("uptime", "System & Hardware"),
     ("aiusage_claude", "AI Quotas"),
     ("aiusage_codex", "AI Quotas"),
     ("aiusage_opencode", "AI Quotas"),
@@ -30,18 +29,9 @@ const EXPECTED_BUILTIN_CATALOG_WIDGETS: &[(&str, &str)] = &[
     ("dev_github_activity", "Developer"),
     ("dev_github_overview", "Developer"),
     ("dev_leetcode", "Developer"),
-    ("fin_total_revenue", "Finance"),
-    ("fin_stripe", "Finance"),
-    ("fin_polar", "Finance"),
-    ("fin_lemon_squeezy", "Finance"),
-    ("fin_paddle", "Finance"),
-    ("fin_gumroad", "Finance"),
-    ("fin_dodo", "Finance"),
-    ("fin_shopify", "Finance"),
     ("media", "Media & Controls"),
     ("audio", "Media & Controls"),
     ("brightness", "Media & Controls"),
-    ("privacy", "Media & Controls"),
     ("quicksettings", "Media & Controls"),
     ("keyboard", "Media & Controls"),
     ("focus", "Productivity"),
@@ -1362,12 +1352,10 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
 fn screenshot_widget_groups_capture_record_and_snip_in_one_chip() {
     let mut runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
-    assert!(matches!(
-        runtime.chip_spec("screenshot", &settings, true),
-        WidgetChipSpec::Screenshot
-    ));
-    let lines = WidgetChipSpec::Screenshot.details_lines();
-    assert_eq!(lines.len(), 3);
+    let spec = runtime.chip_spec("screenshot", &settings, true);
+    assert!(matches!(spec, WidgetChipSpec::Screenshot { .. }));
+    let lines = spec.details_lines();
+    assert_eq!(lines.len(), 1);
     assert_eq!(
         runtime.hover_tooltip("screenshot", Some(0), &settings),
         loc::t("ScreenshotInstantTitle")
@@ -1500,12 +1488,31 @@ fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
                     .island_quotes(id, &settings)
                     .is_some_and(|(_, rows)| !rows.is_empty())
             );
+        } else if matches!(
+            id,
+            "email" | "todo" | "filedrop" | "keyboard" | "screenshot"
+        ) {
+            assert!(
+                !spec.actions.is_empty(),
+                "pack7 detail actions must not be empty for {id}"
+            );
         } else {
             assert!(!spec.rows.is_empty(), "rows must not be empty for {id}");
         }
         let max_rows = if id == "prayer" { 6 } else { 4 };
         assert!(spec.rows.len() <= max_rows, "too many rows for {id}");
-        assert!(spec.actions.len() <= 3, "too many actions for {id}");
+        let max_actions = if matches!(
+            id,
+            "email" | "todo" | "filedrop" | "keyboard" | "screenshot"
+        ) {
+            10
+        } else {
+            3
+        };
+        assert!(
+            spec.actions.len() <= max_actions,
+            "too many actions for {id}"
+        );
         assert_eq!(spec.has_full_flyout, widget_has_flyout(id));
     }
 
@@ -3152,9 +3159,7 @@ fn privacy_chip_flyout_and_island_reflect_all_three_studio_moods_and_no_mic() {
     let mut runtime = WidgetRuntime::default();
     let mut settings = DockSettings::default();
     settings.set_widget_enabled("privacy", true);
-    assert!(widget_has_flyout("privacy"));
-    assert_eq!(canonical_widget_id("Privacy"), "privacy");
-    assert_eq!(canonical_widget_id("micguard"), "privacy");
+    assert!(!widget_has_flyout("privacy"));
     assert_eq!(
         runtime.handle_direct_click("privacy", 24.0, 132.0, &mut settings),
         DirectClickOutcome::OpenFlyout

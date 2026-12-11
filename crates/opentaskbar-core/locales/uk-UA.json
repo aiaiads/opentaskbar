@@ -314,6 +314,13 @@
     "SettingDescWeatherPlace": "Введіть район або квартал, щоб отримати точніший прогноз у великому місті."
   },
   "other": {
+    "TodoRemainingCount": "Залишилося {0}",
+    "TodoAddEnter": "Додати ↵",
+    "ScreenshotModeRegion": "Область",
+    "ScreenshotModeWindow": "Вікно",
+    "ScreenshotModeFullscreen": "Весь екран",
+    "ScreenshotCopy": "Копіювати",
+    "ScreenshotFolder": "Тека",
     "WorldClockRelativeHours": "{0} год",
     "ClipboardCopied": "Скопійовано",
     "StackShowContents": "Показати вміст",
@@ -1934,7 +1941,14 @@
     "PrivacyGuardMicSettings": "Приватність мікрофона",
     "PrivacyGuardCamSettings": "Приватність камери",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Потрібен вхід",
+    "EmailGoToSettingsShort": "Налаштування →",
+    "EmailNotSignedIn": "Вхід не виконано",
+    "EmailNotConnectedTitle": "Обліковий запис не підключено",
+    "EmailSetupDescription": "Увійдіть в Налаштуваннях, щоб переглядати листи.",
+    "EmailGoToSettings": "До Налаштувань →",
+    "EmailInboxFolder": "Вхідні"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

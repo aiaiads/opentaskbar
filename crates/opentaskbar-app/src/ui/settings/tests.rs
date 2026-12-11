@@ -1980,27 +1980,20 @@ fn settings_section_deep_link_maps_every_section_to_its_page() {
 
 #[test]
 fn finance_widgets_expose_category_glyph_and_drawer_targets() {
+    // Pack 7 retired every fin_* widget: no finance setting rows are
+    // rendered or searchable, and none of them expose a card drawer.
     let targets = crate::ui::settings::finance_setting_target_ids();
-    assert_eq!(targets.len(), 9);
-    for expected in [
-        "finance_monthly_goal_usd",
-        "shopify_store_domain",
-        "fin_stripe_api_key",
-        "fin_polar_api_key",
-        "fin_lemon_squeezy_api_key",
-        "fin_paddle_api_key",
-        "fin_gumroad_api_key",
-        "fin_dodo_api_key",
-        "fin_shopify_token",
-    ] {
-        assert!(targets.contains(&expected), "missing target {expected}");
-    }
+    assert!(targets.is_empty(), "retired finance targets: {targets:?}");
     for widget in crate::widgets::telemetry::FinanceWidget::ALL {
         assert_eq!(
             widget_glyph(widget.id()),
             crate::ui::settings::FINANCE_WIDGET_GLYPH
         );
-        assert!(crate::ui::settings::widget_has_card_drawer(widget.id()));
+        assert!(
+            !crate::ui::settings::widget_has_card_drawer(widget.id()),
+            "retired finance widget `{}` must not expose a card drawer",
+            widget.id()
+        );
     }
 }
 

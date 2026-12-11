@@ -1252,6 +1252,735 @@ impl DcompEngine {
                 return Ok(());
             }
 
+            if let (Some(pack7), Some(p7)) = (r.pack7, layout.pack7.as_ref()) {
+                use crate::dock::dcomp::IslandPack7Detail;
+
+                let fmt_hd = self.cached_text_format(design::fonts::scaled_size(12.5), true, 1)?;
+                let fmt_meta_r = self.cached_text_format(design::fonts::scaled_size(11.0), false, 2)?;
+                let fmt_row_b = self.cached_text_format(design::fonts::scaled_size(12.0), true, 1)?;
+                let fmt_row = self.cached_text_format(design::fonts::scaled_size(11.5), false, 1)?;
+                let fmt_small = self.cached_text_format(design::fonts::scaled_size(10.5), false, 1)?;
+                let fmt_small_c = self.cached_text_format(design::fonts::scaled_size(10.5), false, 0)?;
+                let fmt_badge_c = self.cached_text_format(design::fonts::scaled_size(10.0), true, 0)?;
+                let fmt_btn_c = self.cached_text_format(design::fonts::scaled_size(11.0), true, 0)?;
+                let fill_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.06 } else { 0.05 }),
+                    None,
+                )?;
+                let fill2_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, if r.is_dark { 0.11 } else { 0.09 }),
+                    None,
+                )?;
+                let hair_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(ink.0, ink.1, ink.2, 0.08),
+                    None,
+                )?;
+                let muted_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(
+                        pal.text_secondary.0,
+                        pal.text_secondary.1,
+                        pal.text_secondary.2,
+                        0.72,
+                    ),
+                    None,
+                )?;
+                let accent_brush = dc.CreateSolidColorBrush(
+                    &color_rgba(accent.0, accent.1, accent.2, 0.98),
+                    None,
+                )?;
+                let accent_soft = dc.CreateSolidColorBrush(
+                    &color_rgba(accent.0, accent.1, accent.2, 0.14),
+                    None,
+                )?;
+                let white_brush =
+                    dc.CreateSolidColorBrush(&color_rgba(0xff, 0xff, 0xff, 0.98), None)?;
+                let hd = local(p7.header);
+
+                match pack7 {
+                    IslandPack7Detail::Email(email) => {
+                        let logo_x = hd.left + 9.0;
+                        let hd_cy = (hd.top + hd.bottom) * 0.5;
+                        let title_l = if !email.signed_out
+                            || email.provider != crate::widgets::telemetry::EmailProvider::Generic
+                        {
+                            let _ = crate::dock::dcomp::draw_email_provider_mark(
+                                dc,
+                                logo_x,
+                                hd_cy,
+                                16.0,
+                                email.provider,
+                                pal.text_secondary,
+                            );
+                            hd.left + 24.0
+                        } else {
+                            hd.left
+                        };
+                        let name_w = (email.provider_name.chars().count() as f32 * 7.2 + 8.0)
+                            .clamp(42.0, 96.0);
+                        draw_text(
+                            &email.provider_name,
+                            &fmt_hd,
+                            D2D_RECT_F {
+                                left: title_l,
+                                right: (title_l + name_w).min(hd.right - 30.0),
+                                ..hd
+                            },
+                            &p_brush,
+                        );
+                        let badge_r = hd.right;
+                        let acct_r = if !email.signed_out {
+                            let count = email.unread_count.unwrap_or(0);
+                            let txt = count.to_string();
+                            let bw = (txt.len() as f32 * 6.5 + 12.0).clamp(20.0, 36.0);
+                            let bl = (badge_r - bw).max(title_l + name_w + 4.0);
+                            let br = D2D_RECT_F {
+                                left: bl,
+                                top: hd_cy - 9.0,
+                                right: badge_r,
+                                bottom: hd_cy + 9.0,
+                            };
+                            dc.FillRoundedRectangle(
+                                &rounded(br, 9.0),
+                                if count > 0 { &accent_brush } else { &fill2_brush },
+                            );
+                            draw_text(
+                                &txt,
+                                &fmt_badge_c,
+                                br,
+                                if count > 0 { &white_brush } else { &muted_brush },
+                            );
+                            bl - 8.0
+                        } else {
+                            hd.right
+                        };
+                        let acct_l = title_l + name_w + 4.0;
+                        if acct_r - acct_l > 24.0 {
+                            draw_text(
+                                &email.address,
+                                &fmt_small,
+                                D2D_RECT_F {
+                                    left: acct_l,
+                                    right: acct_r,
+                                    ..hd
+                                },
+                                &muted_brush,
+                            );
+                        }
+
+                        if email.signed_out {
+                            if let Some(&icon_r) = p7.extra.first() {
+                                let ir = local(icon_r);
+                                dc.FillRoundedRectangle(&rounded(ir, 10.0), &fill_brush);
+                                let _ = crate::dock::dcomp::draw_email_provider_mark(
+                                    dc,
+                                    (ir.left + ir.right) * 0.5,
+                                    (ir.top + ir.bottom) * 0.5,
+                                    18.0,
+                                    crate::widgets::telemetry::EmailProvider::Generic,
+                                    pal.text_secondary,
+                                );
+                                let text_l = ir.right + 12.0;
+                                draw_text(
+                                    &email.setup_title,
+                                    &fmt_row_b,
+                                    D2D_RECT_F {
+                                        left: text_l,
+                                        top: ir.top,
+                                        right: hd.right,
+                                        bottom: ir.top + 18.0,
+                                    },
+                                    &p_brush,
+                                );
+                                draw_text(
+                                    &email.setup_message,
+                                    &fmt_small,
+                                    D2D_RECT_F {
+                                        left: text_l,
+                                        top: ir.top + 18.0,
+                                        right: hd.right,
+                                        bottom: ir.top + 46.0,
+                                    },
+                                    &s_brush,
+                                );
+                            }
+                            if let Some(&btn_r) = layout.buttons.first() {
+                                let br = local(btn_r);
+                                let hovered = r.hovered_button == Some(0);
+                                let pressed = r.pressed_button == Some(0);
+                                let alpha = if pressed {
+                                    0.85
+                                } else if hovered {
+                                    1.0
+                                } else {
+                                    0.94
+                                };
+                                let b = dc.CreateSolidColorBrush(
+                                    &color_rgba(accent.0, accent.1, accent.2, alpha),
+                                    None,
+                                )?;
+                                dc.FillRoundedRectangle(&rounded(br, 8.0), &b);
+                                draw_text(&email.setup_button, &fmt_btn_c, br, &white_brush);
+                            }
+                        } else {
+                            for (i, (row_data, &row_rect)) in
+                                email.rows.iter().zip(&layout.rows).enumerate()
+                            {
+                                let rr = local(row_rect);
+                                if i > 0 {
+                                    dc.DrawLine(
+                                        Vector2 { X: rr.left + 4.0, Y: rr.top },
+                                        Vector2 { X: rr.right - 4.0, Y: rr.top },
+                                        &hair_brush,
+                                        1.0,
+                                        None,
+                                    );
+                                }
+                                let rcy = (rr.top + rr.bottom) * 0.5;
+                                let av_cx = rr.left + 14.0;
+                                let av_r = 13.0_f32;
+                                let (ar, ag, ab) = row_data.avatar_rgb;
+                                let av_bg = dc.CreateSolidColorBrush(
+                                    &color_rgba(ar, ag, ab, 0.18),
+                                    None,
+                                )?;
+                                let av_ring = dc.CreateSolidColorBrush(
+                                    &color_rgba(ar, ag, ab, 0.28),
+                                    None,
+                                )?;
+                                let av_txt = dc.CreateSolidColorBrush(
+                                    &color_rgba(ar, ag, ab, 0.96),
+                                    None,
+                                )?;
+                                let ell = D2D1_ELLIPSE {
+                                    point: Vector2 { X: av_cx, Y: rcy },
+                                    radiusX: av_r,
+                                    radiusY: av_r,
+                                };
+                                dc.FillEllipse(&ell, &av_bg);
+                                dc.DrawEllipse(&ell, &av_ring, 1.0, None);
+                                draw_text(
+                                    &row_data.initials,
+                                    &fmt_badge_c,
+                                    D2D_RECT_F {
+                                        left: av_cx - av_r,
+                                        top: rcy - av_r,
+                                        right: av_cx + av_r,
+                                        bottom: rcy + av_r,
+                                    },
+                                    &av_txt,
+                                );
+                                let text_l = rr.left + 36.0;
+                                let time_l = (rr.right - 74.0).max(text_l + 40.0);
+                                draw_text(
+                                    &row_data.sender,
+                                    if row_data.unread { &fmt_row_b } else { &fmt_row },
+                                    D2D_RECT_F {
+                                        left: text_l,
+                                        top: rr.top + 2.0,
+                                        right: time_l - 6.0,
+                                        bottom: rcy + 1.0,
+                                    },
+                                    if row_data.unread { &p_brush } else { &s_brush },
+                                );
+                                draw_text(
+                                    &row_data.subject,
+                                    &fmt_small,
+                                    D2D_RECT_F {
+                                        left: text_l,
+                                        top: rcy,
+                                        right: time_l - 6.0,
+                                        bottom: rr.bottom - 1.0,
+                                    },
+                                    if row_data.unread { &s_brush } else { &muted_brush },
+                                );
+                                draw_text(
+                                    &row_data.time_label,
+                                    &fmt_meta_r,
+                                    D2D_RECT_F {
+                                        left: time_l,
+                                        top: rr.top + 2.0,
+                                        right: rr.right - 2.0,
+                                        bottom: rcy + 2.0,
+                                    },
+                                    &muted_brush,
+                                );
+                                if row_data.unread {
+                                    dc.FillEllipse(
+                                        &D2D1_ELLIPSE {
+                                            point: Vector2 {
+                                                X: rr.right - 5.0,
+                                                Y: rcy + 7.0,
+                                            },
+                                            radiusX: 3.0,
+                                            radiusY: 3.0,
+                                        },
+                                        &accent_brush,
+                                    );
+                                }
+                            }
+                            if let Some(foot_r) = p7.footer {
+                                let fr = local(foot_r);
+                                dc.DrawLine(
+                                    Vector2 { X: fr.left, Y: fr.top },
+                                    Vector2 { X: fr.right, Y: fr.top },
+                                    &hair_brush,
+                                    1.0,
+                                    None,
+                                );
+                                draw_text(
+                                    &email.folder_label,
+                                    &fmt_small,
+                                    D2D_RECT_F {
+                                        right: (fr.left + 120.0).min(fr.right),
+                                        ..fr
+                                    },
+                                    &muted_brush,
+                                );
+                                for (idx, (label, &br_raw)) in [
+                                    email.open_inbox_label.as_str(),
+                                    email.refresh_label.as_str(),
+                                ]
+                                .iter()
+                                .zip(&layout.buttons)
+                                .enumerate()
+                                {
+                                    let br = local(br_raw);
+                                    if r.hovered_button == Some(idx)
+                                        || r.pressed_button == Some(idx)
+                                    {
+                                        dc.FillRoundedRectangle(&rounded(br, 6.0), &fill_brush);
+                                    }
+                                    draw_text(label, &fmt_small_c, br, &s_brush);
+                                }
+                            }
+                        }
+                    }
+                    IslandPack7Detail::Todo(todo) => {
+                        draw_text(&todo.title, &fmt_hd, hd, &p_brush);
+                        draw_text(&todo.remaining_label, &fmt_meta_r, hd, &muted_brush);
+                        if todo.tasks.is_empty() {
+                            draw_text(
+                                &todo.empty_label,
+                                &fmt_small_c,
+                                local(p7.body),
+                                &muted_brush,
+                            );
+                        } else {
+                            for (i, (task, &rr_raw)) in
+                                todo.tasks.iter().zip(&layout.rows).enumerate()
+                            {
+                                let rr = local(rr_raw);
+                                let hovered = r.hovered_button == Some(i);
+                                if hovered {
+                                    dc.FillRoundedRectangle(&rounded(rr, 8.0), &fill_brush);
+                                } else if i > 0 {
+                                    dc.DrawLine(
+                                        Vector2 { X: rr.left + 4.0, Y: rr.top },
+                                        Vector2 { X: rr.right - 4.0, Y: rr.top },
+                                        &hair_brush,
+                                        1.0,
+                                        None,
+                                    );
+                                }
+                                let rcy = (rr.top + rr.bottom) * 0.5;
+                                let ck = D2D_RECT_F {
+                                    left: rr.left + 4.0,
+                                    top: rcy - 8.0,
+                                    right: rr.left + 20.0,
+                                    bottom: rcy + 8.0,
+                                };
+                                if task.completed {
+                                    dc.FillRoundedRectangle(&rounded(ck, 4.5), &accent_brush);
+                                    dc.DrawLine(
+                                        Vector2 { X: ck.left + 4.0, Y: rcy + 0.5 },
+                                        Vector2 { X: ck.left + 7.0, Y: rcy + 3.5 },
+                                        &white_brush,
+                                        1.8,
+                                        None,
+                                    );
+                                    dc.DrawLine(
+                                        Vector2 { X: ck.left + 7.0, Y: rcy + 3.5 },
+                                        Vector2 { X: ck.right - 3.5, Y: rcy - 3.5 },
+                                        &white_brush,
+                                        1.8,
+                                        None,
+                                    );
+                                } else {
+                                    dc.DrawRoundedRectangle(
+                                        &rounded(ck, 4.5),
+                                        &muted_brush,
+                                        1.4,
+                                        None,
+                                    );
+                                }
+                                let txt_r = D2D_RECT_F {
+                                    left: ck.right + 10.0,
+                                    top: rr.top,
+                                    right: rr.right - 6.0,
+                                    bottom: rr.bottom,
+                                };
+                                draw_text(
+                                    &task.title,
+                                    &fmt_row,
+                                    txt_r,
+                                    if task.completed { &muted_brush } else { &p_brush },
+                                );
+                                if task.completed {
+                                    let strike_w = (task.title.chars().count() as f32 * 6.2)
+                                        .min((txt_r.right - txt_r.left).max(0.0));
+                                    dc.DrawLine(
+                                        Vector2 { X: txt_r.left, Y: rcy },
+                                        Vector2 { X: txt_r.left + strike_w, Y: rcy },
+                                        &muted_brush,
+                                        1.0,
+                                        None,
+                                    );
+                                }
+                            }
+                        }
+                        if let Some(compose_raw) = p7.footer {
+                            let cr = local(compose_raw);
+                            let compose_idx = todo.tasks.len();
+                            let hovered = r.hovered_button == Some(compose_idx);
+                            dc.FillRoundedRectangle(
+                                &rounded(cr, 10.0),
+                                if hovered { &fill2_brush } else { &fill_brush },
+                            );
+                            let send_w = (todo.submit_label.chars().count() as f32 * 6.8 + 20.0)
+                                .clamp(58.0, 96.0);
+                            let send_r = D2D_RECT_F {
+                                left: (cr.right - 4.0 - send_w).max(cr.left + 60.0),
+                                top: cr.top + 4.0,
+                                right: cr.right - 4.0,
+                                bottom: cr.bottom - 4.0,
+                            };
+                            draw_text(
+                                &todo.placeholder,
+                                &fmt_row,
+                                D2D_RECT_F {
+                                    left: cr.left + 10.0,
+                                    right: send_r.left - 8.0,
+                                    ..cr
+                                },
+                                &muted_brush,
+                            );
+                            dc.FillRoundedRectangle(&rounded(send_r, 7.0), &accent_brush);
+                            draw_text(&todo.submit_label, &fmt_btn_c, send_r, &white_brush);
+                        }
+                    }
+                    IslandPack7Detail::FileDrop(fd) => {
+                        let title_w = (fd.title.chars().count() as f32 * 7.2 + 8.0).clamp(52.0, 110.0);
+                        draw_text(
+                            &fd.title,
+                            &fmt_hd,
+                            D2D_RECT_F {
+                                right: (hd.left + title_w).min(hd.right - 64.0),
+                                ..hd
+                            },
+                            &p_brush,
+                        );
+                        draw_text(
+                            &fd.count_label,
+                            &fmt_small,
+                            D2D_RECT_F {
+                                left: hd.left + title_w + 4.0,
+                                right: (hd.right - 64.0).max(hd.left + title_w + 10.0),
+                                ..hd
+                            },
+                            &muted_brush,
+                        );
+                        if let Some(&clear_raw) = layout.buttons.first() {
+                            let cr = local(clear_raw);
+                            if !fd.files.is_empty() && r.hovered_button == Some(0) {
+                                dc.FillRoundedRectangle(&rounded(cr, 6.0), &fill_brush);
+                            }
+                            draw_text(
+                                &fd.clear_label,
+                                &fmt_meta_r,
+                                cr,
+                                if fd.files.is_empty() {
+                                    &muted_brush
+                                } else {
+                                    &s_brush
+                                },
+                            );
+                        }
+                        if let Some(&drop_raw) = p7.extra.first() {
+                            let dr = local(drop_raw);
+                            let over = r.hovered_button == Some(1);
+                            if over {
+                                dc.FillRoundedRectangle(&rounded(dr, 10.0), &accent_soft);
+                            }
+                            let stroke_b = if over { &accent_brush } else { &muted_brush };
+                            dc.DrawRoundedRectangle(&rounded(dr, 10.0), stroke_b, 1.0, None);
+                            draw_text(
+                                &fd.drop_hint,
+                                &fmt_small_c,
+                                dr,
+                                if over { &accent_brush } else { &muted_brush },
+                            );
+                        }
+                        if fd.files.is_empty() {
+                            let empty_t = p7.extra.first().map_or(p7.body.1, |r| r.3 + 8.0);
+                            draw_text(
+                                &fd.empty_label,
+                                &fmt_small_c,
+                                local((p7.body.0, empty_t, p7.body.2, p7.body.3)),
+                                &muted_brush,
+                            );
+                        } else {
+                            for (i, (tile, &tr_raw)) in
+                                fd.files.iter().zip(&layout.rows).enumerate()
+                            {
+                                let tr = local(tr_raw);
+                                let rm_idx = 2 + i * 2;
+                                let tile_idx = rm_idx + 1;
+                                let hovered_tile = r.hovered_button == Some(tile_idx)
+                                    || r.hovered_button == Some(rm_idx);
+                                dc.FillRoundedRectangle(
+                                    &rounded(tr, 10.0),
+                                    if hovered_tile {
+                                        &fill2_brush
+                                    } else {
+                                        &fill_brush
+                                    },
+                                );
+                                // Document icon with colored extension badge
+                                let tcx = (tr.left + tr.right) * 0.5;
+                                let doc_t = tr.top + 8.0;
+                                let doc_r = D2D_RECT_F {
+                                    left: tcx - 11.0,
+                                    top: doc_t,
+                                    right: tcx + 11.0,
+                                    bottom: doc_t + 26.0,
+                                };
+                                dc.FillRoundedRectangle(&rounded(doc_r, 3.0), &fill2_brush);
+                                let (br, bg, bb) = tile.badge_rgb;
+                                let badge_b = dc.CreateSolidColorBrush(
+                                    &color_rgba(br, bg, bb, 0.96),
+                                    None,
+                                )?;
+                                let badge_r = D2D_RECT_F {
+                                    left: doc_r.left + 2.0,
+                                    top: doc_r.top + 13.0,
+                                    right: doc_r.right - 2.0,
+                                    bottom: doc_r.bottom - 3.0,
+                                };
+                                dc.FillRoundedRectangle(&rounded(badge_r, 2.0), &badge_b);
+                                draw_text(&tile.ext_badge, &fmt_badge_c, badge_r, &white_brush);
+                                draw_text(
+                                    &tile.name,
+                                    &fmt_small_c,
+                                    D2D_RECT_F {
+                                        left: tr.left + 5.0,
+                                        top: doc_r.bottom + 4.0,
+                                        right: tr.right - 5.0,
+                                        bottom: (doc_r.bottom + 20.0).min(tr.bottom),
+                                    },
+                                    &p_brush,
+                                );
+                                if hovered_tile
+                                    && let Some(&rm_raw) = layout.buttons.get(rm_idx)
+                                {
+                                    let xr = local(rm_raw);
+                                    if r.hovered_button == Some(rm_idx) {
+                                        dc.FillRoundedRectangle(&rounded(xr, 5.0), &fill2_brush);
+                                    }
+                                    draw_text("×", &fmt_small_c, xr, &s_brush);
+                                }
+                            }
+                        }
+                    }
+                    IslandPack7Detail::Keyboard(kb) => {
+                        // Zero badges/status clutter: clean header + vertical selectable rows.
+                        draw_text(&kb.title, &fmt_hd, hd, &p_brush);
+                        for (i, (row_data, &rr_raw)) in kb.rows.iter().zip(&layout.rows).enumerate()
+                        {
+                            let rr = local(rr_raw);
+                            let hovered = r.hovered_button == Some(i);
+                            if row_data.active {
+                                dc.FillRoundedRectangle(&rounded(rr, 9.0), &fill2_brush);
+                            } else if hovered {
+                                dc.FillRoundedRectangle(&rounded(rr, 9.0), &fill_brush);
+                            }
+                            let code_r = D2D_RECT_F {
+                                left: rr.left + 8.0,
+                                right: (rr.left + 62.0).min(rr.right - 24.0),
+                                ..rr
+                            };
+                            draw_text(&row_data.code, &fmt_row_b, code_r, &p_brush);
+                            draw_text(
+                                &row_data.display_name,
+                                &fmt_row,
+                                D2D_RECT_F {
+                                    left: code_r.right + 4.0,
+                                    right: (rr.right - 24.0).max(code_r.right + 8.0),
+                                    ..rr
+                                },
+                                if row_data.active || hovered {
+                                    &p_brush
+                                } else {
+                                    &s_brush
+                                },
+                            );
+                            if row_data.active {
+                                let rcy = (rr.top + rr.bottom) * 0.5;
+                                let cx = rr.right - 14.0;
+                                dc.DrawLine(
+                                    Vector2 { X: cx - 4.0, Y: rcy + 0.5 },
+                                    Vector2 { X: cx - 1.0, Y: rcy + 3.5 },
+                                    &accent_brush,
+                                    1.9,
+                                    None,
+                                );
+                                dc.DrawLine(
+                                    Vector2 { X: cx - 1.0, Y: rcy + 3.5 },
+                                    Vector2 { X: cx + 4.5, Y: rcy - 3.5 },
+                                    &accent_brush,
+                                    1.9,
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                    IslandPack7Detail::Screenshot(shot) => {
+                        // No delay row, no "SON ÇEKİM" label, no Win+Shift+S shortcut badge.
+                        draw_text(&shot.title, &fmt_hd, hd, &p_brush);
+                        let glyphs = ["\u{E7A8}", "\u{E737}", "\u{E7F4}"];
+                        for (i, glyph) in glyphs.iter().enumerate() {
+                            if let Some(&mr_raw) = layout.buttons.get(i) {
+                                let mr = local(mr_raw);
+                                let hovered = r.hovered_button == Some(i);
+                                let pressed = r.pressed_button == Some(i);
+                                dc.FillRoundedRectangle(
+                                    &rounded(mr, 11.0),
+                                    if pressed {
+                                        &accent_soft
+                                    } else if hovered {
+                                        &fill2_brush
+                                    } else {
+                                        &fill_brush
+                                    },
+                                );
+                                let mcy = (mr.top + mr.bottom) * 0.5;
+                                let icon_rc = D2D_RECT_F {
+                                    left: mr.left,
+                                    top: mr.top + 8.0,
+                                    right: mr.right,
+                                    bottom: mcy + 4.0,
+                                };
+                                let _ = draw_fluent_str_d2d(
+                                    self,
+                                    dc,
+                                    glyph,
+                                    icon_rc,
+                                    18.0,
+                                    if pressed {
+                                        accent
+                                    } else if hovered {
+                                        pal.text_primary
+                                    } else {
+                                        pal.text_secondary
+                                    },
+                                    0.95,
+                                );
+                                draw_text(
+                                    &shot.modes[i],
+                                    &fmt_small_c,
+                                    D2D_RECT_F {
+                                        top: mcy + 5.0,
+                                        bottom: mr.bottom - 6.0,
+                                        ..mr
+                                    },
+                                    if pressed {
+                                        &accent_brush
+                                    } else if hovered {
+                                        &p_brush
+                                    } else {
+                                        &s_brush
+                                    },
+                                );
+                            }
+                        }
+                        if let Some(foot_raw) = p7.footer {
+                            let fr = local(foot_raw);
+                            dc.DrawLine(
+                                Vector2 { X: fr.left, Y: fr.top },
+                                Vector2 { X: fr.right, Y: fr.top },
+                                &hair_brush,
+                                1.0,
+                                None,
+                            );
+                            if let Some(&thumb_raw) = p7.extra.first() {
+                                let th = local(thumb_raw);
+                                dc.FillRoundedRectangle(&rounded(th, 5.0), &fill2_brush);
+                                dc.FillRoundedRectangle(
+                                    &rounded(
+                                        D2D_RECT_F {
+                                            left: th.left + 5.0,
+                                            top: th.top + 5.0,
+                                            right: th.right - 5.0,
+                                            bottom: th.bottom - 5.0,
+                                        },
+                                        2.5,
+                                    ),
+                                    &fill_brush,
+                                );
+                                dc.FillRoundedRectangle(
+                                    &rounded(
+                                        D2D_RECT_F {
+                                            left: th.right - 16.0,
+                                            top: th.top + 11.0,
+                                            right: th.right - 8.0,
+                                            bottom: th.bottom - 8.0,
+                                        },
+                                        2.0,
+                                    ),
+                                    &accent_soft,
+                                );
+                                let name_r_limit = layout
+                                    .buttons
+                                    .get(3)
+                                    .map_or(fr.right, |b| local(*b).left - 8.0);
+                                let filename = shot
+                                    .last_filename
+                                    .as_deref()
+                                    .unwrap_or("—");
+                                draw_text(
+                                    filename,
+                                    &fmt_small,
+                                    D2D_RECT_F {
+                                        left: th.right + 10.0,
+                                        top: fr.top + 2.0,
+                                        right: name_r_limit.max(th.right + 20.0),
+                                        bottom: fr.bottom,
+                                    },
+                                    &s_brush,
+                                );
+                            }
+                            for (offset, label) in
+                                [shot.copy_label.as_str(), shot.folder_label.as_str()]
+                                    .iter()
+                                    .enumerate()
+                            {
+                                let idx = 3 + offset;
+                                if let Some(&br_raw) = layout.buttons.get(idx) {
+                                    let br = local(br_raw);
+                                    if r.hovered_button == Some(idx)
+                                        || r.pressed_button == Some(idx)
+                                    {
+                                        dc.FillRoundedRectangle(&rounded(br, 6.0), &fill2_brush);
+                                    }
+                                    draw_text(label, &fmt_small_c, br, &s_brush);
+                                }
+                            }
+                        }
+                    }
+                }
+                dc.SetTransform(&prev);
+                return Ok(());
+            }
+
             if let (Some(stats), Some(stats_layout)) = (r.stats, layout.notch_stats.as_ref()) {
                 let fmt_metric_label =
                     self.cached_text_format(design::fonts::scaled_size(12.0), false, 1)?;

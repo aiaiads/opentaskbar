@@ -314,6 +314,13 @@
     "SettingDescWeatherPlace": "输入区或街区名称，以获得大城市中更精确的天气预报。"
   },
   "other": {
+    "TodoRemainingCount": "剩余 {0}",
+    "TodoAddEnter": "添加 ↵",
+    "ScreenshotModeRegion": "区域",
+    "ScreenshotModeWindow": "窗口",
+    "ScreenshotModeFullscreen": "全屏",
+    "ScreenshotCopy": "复制",
+    "ScreenshotFolder": "文件夹",
     "WorldClockRelativeHours": "{0} 小时",
     "ClipboardCopied": "已复制",
     "StackShowContents": "显示内容",
@@ -1934,7 +1941,14 @@
     "PrivacyGuardMicSettings": "麦克风隐私",
     "PrivacyGuardCamSettings": "摄像头隐私",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "需要登录",
+    "EmailGoToSettingsShort": "设置 →",
+    "EmailNotSignedIn": "未登录",
+    "EmailNotConnectedTitle": "账户未连接",
+    "EmailSetupDescription": "请在设置中登录账户以查看邮件。",
+    "EmailGoToSettings": "前往设置 →",
+    "EmailInboxFolder": "收件箱"
   },
   "common": {
     "SearchButtonColor": "搜索图标颜色",

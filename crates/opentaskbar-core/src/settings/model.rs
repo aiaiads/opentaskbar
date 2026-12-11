@@ -658,7 +658,7 @@ pub fn is_retired_ai_provider_widget(id: &str) -> bool {
 }
 
 /// All `DockWidgetService` IDs, including the hidden legacy aliases `Date` and `ShowDesktop`.
-pub const SUPPORTED_WIDGET_IDS: [&str; 72] = [
+pub const SUPPORTED_WIDGET_IDS: [&str; 62] = [
     "Clock",
     "WorldClock",
     "Prayer",
@@ -680,18 +680,9 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 72] = [
     "AiUsageKimi",
     "AiUsageOpenRouter",
     "AiUsageCursor",
-    "FinTotalRevenue",
-    "FinStripe",
-    "FinPolar",
-    "FinLemonSqueezy",
-    "FinPaddle",
-    "FinGumroad",
-    "FinDodo",
-    "FinShopify",
     "Media",
     "Audio",
     "Brightness",
-    "Privacy",
     "QuickSettings",
     "KeyboardLayout",
     "Focus",
@@ -712,7 +703,6 @@ pub const SUPPORTED_WIDGET_IDS: [&str; 72] = [
     "Email",
     "Calendar",
     "Kick",
-    "Uptime",
     "ColorPicker",
     "DevResend",
     "DevLinear",
@@ -745,7 +735,7 @@ pub const MAX_ISLAND_PLACEMENTS: usize = 128;
 pub const MAX_ISLAND_ORDER_IDS: usize = 128;
 pub const MAX_ISLAND_MONITOR_ORDERS: usize = 32;
 
-pub const RETIRED_WIDGET_IDS: [&str; 9] = [
+pub const RETIRED_WIDGET_IDS: [&str; 19] = [
     "Memory",
     "Search",
     "Desktops",
@@ -755,6 +745,16 @@ pub const RETIRED_WIDGET_IDS: [&str; 9] = [
     "Shelf",
     "Tasks",
     "AiAgents",
+    "FinTotalRevenue",
+    "FinStripe",
+    "FinPolar",
+    "FinLemonSqueezy",
+    "FinPaddle",
+    "FinGumroad",
+    "FinDodo",
+    "FinShopify",
+    "Uptime",
+    "Privacy",
 ];
 pub const MAX_PINNED_TRAY_ICONS: usize = 64;
 pub const MAX_PINNED_TRAY_KEY_LEN: usize = 512;

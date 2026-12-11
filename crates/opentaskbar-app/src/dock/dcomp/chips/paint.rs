@@ -383,7 +383,7 @@ fn vertical_widget_summary(
             || (unavailable(), String::new(), None),
             |(label, value)| (value.clone(), label.clone(), None),
         ),
-        WidgetChipSpec::Screenshot => (loc::t("WidgetScreenshot"), String::new(), None),
+        WidgetChipSpec::Screenshot { .. } => (loc::t("WidgetScreenshot"), String::new(), None),
         WidgetChipSpec::AiDual { .. }
         | WidgetChipSpec::AiOpenCode { .. }
         | WidgetChipSpec::AiCopilot { .. }
@@ -392,7 +392,35 @@ fn vertical_widget_summary(
             |(label, value)| (value.clone(), label.clone(), None),
         ),
         WidgetChipSpec::Simple { top, bottom, .. } => (top.clone(), bottom.clone(), None),
-        WidgetChipSpec::Keyboard { code } => (code.clone(), String::new(), None),
+        WidgetChipSpec::Keyboard { code, display_name } => {
+            (code.clone(), display_name.clone(), None)
+        }
+        WidgetChipSpec::Email {
+            address,
+            unread_count,
+            signed_out,
+            sign_in_label,
+            ..
+        } => {
+            if *signed_out {
+                (sign_in_label.clone(), String::new(), None)
+            } else {
+                (
+                    address.clone(),
+                    unread_count.map_or_else(|| "0".to_owned(), |c| c.to_string()),
+                    None,
+                )
+            }
+        }
+        WidgetChipSpec::Todo {
+            active_task,
+            remaining_label,
+            ..
+        } => (active_task.clone(), remaining_label.clone(), None),
+        WidgetChipSpec::FileDrop {
+            count_label,
+            types_summary,
+        } => (count_label.clone(), types_summary.clone(), None),
         WidgetChipSpec::Icon { .. } => (String::new(), String::new(), None),
         WidgetChipSpec::IslandProductivity(chip) => {
             let (primary, secondary) = chip.summary();
@@ -1003,6 +1031,7 @@ impl DcompEngine {
         let fmt_10_l = self.cached_text_format(design::fonts::scaled_size(10.0), false, 1)?;
         let fmt_10_r = self.cached_text_format(design::fonts::scaled_size(10.0), false, 2)?;
         let fmt_10_c = self.cached_text_format(design::fonts::scaled_size(10.0), false, 0)?;
+        let fmt_10_b_c = self.cached_text_format(design::fonts::scaled_size(10.0), true, 0)?;
         let fmt_9_l = self.cached_text_format(design::fonts::scaled_size(9.0), false, 1)?;
 
         let tnum_typo = self.tnum_typo.clone();
@@ -3399,52 +3428,108 @@ impl DcompEngine {
                         motif_res?;
                     }
                 }
-                WidgetChipSpec::Screenshot => {
+                WidgetChipSpec::Screenshot {
+                    region_label,
+                    window_label,
+                    fullscreen_label,
+                } => {
                     draw_card(border_rgb)?;
-                    let pad = 6.0_f32;
-                    let gap = 4.0_f32;
-                    let inner_w = (width_dips - pad * 2.0 - gap * 2.0).max(24.0);
-                    let btn_w = inner_w / 3.0;
-                    let btn_h = 28.0_f32.min((height_dips - 8.0).max(16.0));
-                    let top = cy - btn_h * 0.5;
-                    let bot = cy + btn_h * 0.5;
-                    let record_rgb = if is_dark {
-                        (0xef, 0x44, 0x44)
-                    } else {
-                        (0xdc, 0x26, 0x26)
-                    };
-                    let buttons = [
-                        (WidgetIcon::Glyph(0xE722), pal.text_primary),
-                        (WidgetIcon::Glyph(0xEA3B), record_rgb),
-                        (WidgetIcon::Glyph(0xE7A8), pal.text_primary),
-                    ];
-                    let hover_bg = if is_dark {
-                        color_rgba(0xff, 0xff, 0xff, 0.14)
-                    } else {
-                        color_rgba(0x00, 0x00, 0x00, 0.09)
-                    };
-                    let hover_b = dc.CreateSolidColorBrush(&hover_bg, None)?;
-                    for (i, (icon, rgb)) in buttons.iter().enumerate() {
-                        let x0 = pad + i as f32 * (btn_w + gap);
-                        let x1 = x0 + btn_w;
-                        if active_sub == Some(i as u8) {
-                            let pill = D2D1_ROUNDED_RECT {
-                                rect: rect(x0, top, x1, bot),
-                                radiusX: 8.0,
-                                radiusY: 8.0,
-                            };
-                            dc.FillRoundedRectangle(&pill, &hover_b);
-                        }
+                    let pad = 8.0_f32;
+                    let show_labels = width_dips >= 180.0;
+                    if show_labels {
+                        // Left-aligned crop icon + 3 compact mode trigger buttons (Bölge / Pencere / Tam ekran).
+                        let icon_x = pad + 8.0;
                         draw_chip_icon(
                             self,
                             &self.d2d_factory,
                             dc,
-                            icon,
-                            (x0 + x1) * 0.5,
+                            &WidgetIcon::Glyph(0xE7A8),
+                            icon_x,
                             cy,
-                            (height_dips * 0.34).clamp(12.5, 14.5),
-                            *rgb,
+                            13.5,
+                            pal.text_secondary,
                         )?;
+                        let tools_l = pad + 22.0;
+                        let gap = 4.0_f32;
+                        let avail_w = (width_dips - tools_l - pad - gap * 2.0).max(36.0);
+                        let btn_w = avail_w / 3.0;
+                        let btn_h = 26.0_f32.min((height_dips - 8.0).max(16.0));
+                        let top = cy - btn_h * 0.5;
+                        let bot = cy + btn_h * 0.5;
+                        let rest_bg = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.06)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.05)
+                        };
+                        let hover_bg = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.14)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.10)
+                        };
+                        let rest_b = dc.CreateSolidColorBrush(&rest_bg, None)?;
+                        let hover_b = dc.CreateSolidColorBrush(&hover_bg, None)?;
+                        let labels = [
+                            region_label.as_str(),
+                            window_label.as_str(),
+                            fullscreen_label.as_str(),
+                        ];
+                        for (i, label) in labels.iter().enumerate() {
+                            let x0 = tools_l + i as f32 * (btn_w + gap);
+                            let x1 = x0 + btn_w;
+                            let pill = D2D1_ROUNDED_RECT {
+                                rect: rect(x0, top, x1, bot),
+                                radiusX: btn_h * 0.5,
+                                radiusY: btn_h * 0.5,
+                            };
+                            let hovered = active_sub == Some(i as u8);
+                            dc.FillRoundedRectangle(&pill, if hovered { &hover_b } else { &rest_b });
+                            draw_text(
+                                label,
+                                &fmt_10_c,
+                                rect(x0 + 3.0, top, x1 - 3.0, bot),
+                                if hovered { &p_brush } else { &s_brush },
+                            );
+                        }
+                    } else {
+                        let gap = 4.0_f32;
+                        let inner_w = (width_dips - pad * 2.0 - gap * 2.0).max(24.0);
+                        let btn_w = inner_w / 3.0;
+                        let btn_h = 28.0_f32.min((height_dips - 8.0).max(16.0));
+                        let top = cy - btn_h * 0.5;
+                        let bot = cy + btn_h * 0.5;
+                        let buttons = [
+                            (WidgetIcon::Glyph(0xE7A8), pal.text_primary),
+                            (WidgetIcon::Glyph(0xE737), pal.text_primary),
+                            (WidgetIcon::Glyph(0xE7F4), pal.text_primary),
+                        ];
+                        let hover_bg = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.14)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.09)
+                        };
+                        let hover_b = dc.CreateSolidColorBrush(&hover_bg, None)?;
+                        for (i, (icon, rgb)) in buttons.iter().enumerate() {
+                            let x0 = pad + i as f32 * (btn_w + gap);
+                            let x1 = x0 + btn_w;
+                            if active_sub == Some(i as u8) {
+                                let pill = D2D1_ROUNDED_RECT {
+                                    rect: rect(x0, top, x1, bot),
+                                    radiusX: 8.0,
+                                    radiusY: 8.0,
+                                };
+                                dc.FillRoundedRectangle(&pill, &hover_b);
+                            }
+                            draw_chip_icon(
+                                self,
+                                &self.d2d_factory,
+                                dc,
+                                icon,
+                                (x0 + x1) * 0.5,
+                                cy,
+                                (height_dips * 0.34).clamp(12.5, 14.5),
+                                *rgb,
+                            )?;
+                        }
                     }
                 }
                 WidgetChipSpec::QuickSettings { pills } => {
@@ -4181,9 +4266,272 @@ impl DcompEngine {
                         &ink_brush,
                     );
                 }
-                WidgetChipSpec::Keyboard { code } => {
+                WidgetChipSpec::Keyboard { code, display_name } => {
                     draw_card(border_rgb)?;
-                    draw_text(code, &fmt_11_b_c, rect(0.0, 0.0, width_dips, height_dips), &p_brush);
+                    if width_dips >= 110.0 && !display_name.is_empty() {
+                        // Left-aligned keyboard icon + subtle rounded code chip (`TR-Q`) + layout name (`Türkçe Q`).
+                        let icon_x = 16.0_f32;
+                        draw_chip_icon(
+                            self,
+                            &self.d2d_factory,
+                            dc,
+                            &WidgetIcon::Glyph(0xE765),
+                            icon_x,
+                            cy,
+                            13.5,
+                            pal.text_secondary,
+                        )?;
+                        let chip_w = (code.chars().count() as f32 * 7.0 + 14.0).clamp(32.0, 56.0);
+                        let chip_h = 20.0_f32;
+                        let chip_l = 29.0_f32;
+                        let chip_r = (chip_l + chip_w).min(width_dips - 8.0);
+                        let chip_bg = if is_dark {
+                            color_rgba(0xff, 0xff, 0xff, 0.10)
+                        } else {
+                            color_rgba(0x00, 0x00, 0x00, 0.08)
+                        };
+                        let chip_b = dc.CreateSolidColorBrush(&chip_bg, None)?;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: rect(chip_l, cy - chip_h * 0.5, chip_r, cy + chip_h * 0.5),
+                                radiusX: chip_h * 0.5,
+                                radiusY: chip_h * 0.5,
+                            },
+                            &chip_b,
+                        );
+                        draw_text(
+                            code,
+                            &fmt_10_b_c,
+                            rect(chip_l, cy - chip_h * 0.5, chip_r, cy + chip_h * 0.5),
+                            &p_brush,
+                        );
+                        let name_l = chip_r + 7.0;
+                        if width_dips - name_l >= 24.0 {
+                            draw_text(
+                                display_name,
+                                &fmt_11_l,
+                                rect(name_l, 0.0, width_dips - 8.0, height_dips),
+                                &s_brush,
+                            );
+                        }
+                    } else {
+                        draw_text(
+                            code,
+                            &fmt_11_b_c,
+                            rect(0.0, 0.0, width_dips, height_dips),
+                            &p_brush,
+                        );
+                    }
+                }
+                WidgetChipSpec::Email {
+                    provider,
+                    address,
+                    unread_count,
+                    signed_out,
+                    sign_in_label,
+                    settings_label,
+                } => {
+                    draw_card(border_rgb)?;
+                    let icon_x = 18.0_f32;
+                    if *signed_out {
+                        let warn_rgb = if is_dark {
+                            (0xe3, 0x9a, 0x6c)
+                        } else {
+                            (0xb4, 0x58, 0x2a)
+                        };
+                        draw_email_provider_mark(
+                            dc,
+                            icon_x,
+                            cy,
+                            16.0,
+                            crate::widgets::telemetry::EmailProvider::Generic,
+                            warn_rgb,
+                        )?;
+                        let link_w = (settings_label.chars().count() as f32 * 6.5 + 8.0)
+                            .clamp(48.0, 82.0);
+                        let link_l = (width_dips - 10.0 - link_w).max(34.0);
+                        let accent_b = dc.CreateSolidColorBrush(
+                            &color_rgba(
+                                pal.widget_accent.0,
+                                pal.widget_accent.1,
+                                pal.widget_accent.2,
+                                0.98,
+                            ),
+                            None,
+                        )?;
+                        draw_text(
+                            sign_in_label,
+                            &fmt_11_l,
+                            rect(32.0, 0.0, (link_l - 6.0).max(34.0), height_dips),
+                            &s_brush,
+                        );
+                        draw_text(
+                            settings_label,
+                            &fmt_11_b_r,
+                            rect(link_l, 0.0, width_dips - 10.0, height_dips),
+                            &accent_b,
+                        );
+                    } else {
+                        draw_email_provider_mark(
+                            dc,
+                            icon_x,
+                            cy,
+                            16.0,
+                            *provider,
+                            pal.text_secondary,
+                        )?;
+                        let count = unread_count.unwrap_or(0);
+                        let badge_txt = count.to_string();
+                        let badge_w =
+                            (badge_txt.len() as f32 * 6.8 + 12.0).clamp(20.0, 38.0);
+                        let badge_h = 18.0_f32;
+                        let badge_r = width_dips - 10.0;
+                        let badge_l = (badge_r - badge_w).max(34.0);
+                        let (bg_rgba, txt_brush) = if count > 0 {
+                            (
+                                color_rgba(
+                                    pal.widget_accent.0,
+                                    pal.widget_accent.1,
+                                    pal.widget_accent.2,
+                                    0.98,
+                                ),
+                                dc.CreateSolidColorBrush(
+                                    &color_rgba(0xff, 0xff, 0xff, 0.98),
+                                    None,
+                                )?,
+                            )
+                        } else {
+                            (
+                                if is_dark {
+                                    color_rgba(0xff, 0xff, 0xff, 0.10)
+                                } else {
+                                    color_rgba(0x00, 0x00, 0x00, 0.08)
+                                },
+                                dc.CreateSolidColorBrush(
+                                    &color_rgba(
+                                        pal.text_secondary.0,
+                                        pal.text_secondary.1,
+                                        pal.text_secondary.2,
+                                        0.90,
+                                    ),
+                                    None,
+                                )?,
+                            )
+                        };
+                        let badge_b = dc.CreateSolidColorBrush(&bg_rgba, None)?;
+                        dc.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: rect(
+                                    badge_l,
+                                    cy - badge_h * 0.5,
+                                    badge_r,
+                                    cy + badge_h * 0.5,
+                                ),
+                                radiusX: badge_h * 0.5,
+                                radiusY: badge_h * 0.5,
+                            },
+                            &badge_b,
+                        );
+                        draw_text(
+                            &badge_txt,
+                            &fmt_10_b_c,
+                            rect(badge_l, cy - badge_h * 0.5, badge_r, cy + badge_h * 0.5),
+                            &txt_brush,
+                        );
+                        draw_text(
+                            address,
+                            &fmt_11_l,
+                            rect(32.0, 0.0, (badge_l - 8.0).max(34.0), height_dips),
+                            &s_brush,
+                        );
+                    }
+                }
+                WidgetChipSpec::Todo {
+                    active_task,
+                    remaining_label,
+                    has_remaining,
+                } => {
+                    draw_card(border_rgb)?;
+                    // Left-aligned rounded checkbox icon + active task title + muted remaining chip (`3 kalan`).
+                    let icon_x = 16.0_f32;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        &WidgetIcon::Glyph(0xE73A),
+                        icon_x,
+                        cy,
+                        13.5,
+                        pal.text_secondary,
+                    )?;
+                    let chip_w = (remaining_label.chars().count() as f32 * 6.0 + 14.0)
+                        .clamp(42.0, 74.0);
+                    let chip_h = 20.0_f32;
+                    let chip_r = width_dips - 10.0;
+                    let chip_l = (chip_r - chip_w).max(34.0);
+                    let chip_bg = if is_dark {
+                        color_rgba(0xff, 0xff, 0xff, if *has_remaining { 0.10 } else { 0.06 })
+                    } else {
+                        color_rgba(0x00, 0x00, 0x00, if *has_remaining { 0.08 } else { 0.05 })
+                    };
+                    let chip_b = dc.CreateSolidColorBrush(&chip_bg, None)?;
+                    dc.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: rect(chip_l, cy - chip_h * 0.5, chip_r, cy + chip_h * 0.5),
+                            radiusX: chip_h * 0.5,
+                            radiusY: chip_h * 0.5,
+                        },
+                        &chip_b,
+                    );
+                    draw_text(
+                        remaining_label,
+                        &fmt_10_b_c,
+                        rect(chip_l, cy - chip_h * 0.5, chip_r, cy + chip_h * 0.5),
+                        &s_brush,
+                    );
+                    draw_text(
+                        active_task,
+                        &fmt_11_l,
+                        rect(30.0, 0.0, (chip_l - 8.0).max(32.0), height_dips),
+                        &p_brush,
+                    );
+                }
+                WidgetChipSpec::FileDrop {
+                    count_label,
+                    types_summary,
+                } => {
+                    draw_card(border_rgb)?;
+                    // Left-aligned folder icon + bold `3 dosya` + quiet muted monochrome `PDF · PNG · MD`.
+                    let icon_x = 16.0_f32;
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        &WidgetIcon::Glyph(0xE8B7),
+                        icon_x,
+                        cy,
+                        13.5,
+                        pal.text_secondary,
+                    )?;
+                    let count_w = (count_label.chars().count() as f32 * 6.8 + 8.0)
+                        .clamp(40.0, (width_dips - 40.0).max(40.0));
+                    let count_l = 30.0_f32;
+                    let count_r = (count_l + count_w).min(width_dips - 8.0);
+                    draw_text(
+                        count_label,
+                        &fmt_11_b_l,
+                        rect(count_l, 0.0, count_r, height_dips),
+                        &p_brush,
+                    );
+                    let meta_l = count_r + 6.0;
+                    if !types_summary.is_empty() && width_dips - meta_l >= 24.0 {
+                        draw_text(
+                            types_summary,
+                            &fmt_10_l,
+                            rect(meta_l, 0.0, width_dips - 8.0, height_dips),
+                            &s_brush,
+                        );
+                    }
                 }
                 WidgetChipSpec::Icon { icon, icon_color } => {
                     draw_card(border_rgb)?;

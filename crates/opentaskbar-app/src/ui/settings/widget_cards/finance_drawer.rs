@@ -15,13 +15,12 @@ pub(crate) const FINANCE_CONFIG_FIELDS: [&str; 2] =
     ["finance_monthly_goal_usd", "shopify_store_domain"];
 
 /// Every Finance setting target row ID registered in `settings_search.rs` and rendered by `setting_row`.
+///
+/// Pack 7 retired all `fin_*` widgets from the catalog, so no finance
+/// setting rows are rendered or searchable anymore. The telemetry types
+/// and DPAPI secret keys stay for backward-compatible settings loading.
 pub(crate) fn finance_setting_target_ids() -> Vec<&'static str> {
-    let mut ids: Vec<&'static str> = FinanceWidget::PROVIDERS
-        .into_iter()
-        .filter_map(FinanceWidget::secret_key)
-        .collect();
-    ids.extend(FINANCE_CONFIG_FIELDS);
-    ids
+    Vec::new()
 }
 
 #[derive(Clone, Copy)]

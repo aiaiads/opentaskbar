@@ -314,6 +314,13 @@
     "SettingDescWeatherPlace": "Typ een stadsdeel of wijk voor een preciezere voorspelling in een grote stad."
   },
   "other": {
+    "TodoRemainingCount": "{0} over",
+    "TodoAddEnter": "Toevoegen ↵",
+    "ScreenshotModeRegion": "Gebied",
+    "ScreenshotModeWindow": "Venster",
+    "ScreenshotModeFullscreen": "Volledig scherm",
+    "ScreenshotCopy": "Kopiëren",
+    "ScreenshotFolder": "Map",
     "WorldClockRelativeHours": "{0} u",
     "ClipboardCopied": "Gekopieerd",
     "StackShowContents": "Inhoud weergeven",
@@ -1934,7 +1941,14 @@
     "PrivacyGuardMicSettings": "Microfoonprivacy",
     "PrivacyGuardCamSettings": "Cameraprivacy",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Aanmelden vereist",
+    "EmailGoToSettingsShort": "Instellingen →",
+    "EmailNotSignedIn": "Niet aangemeld",
+    "EmailNotConnectedTitle": "Account niet gekoppeld",
+    "EmailSetupDescription": "Meld je aan in Instellingen om je e-mails te bekijken.",
+    "EmailGoToSettings": "Naar Instellingen →",
+    "EmailInboxFolder": "Postvak IN"
   },
   "common": {
     "SearchButtonColor": "Kleur van het zoekpictogram",

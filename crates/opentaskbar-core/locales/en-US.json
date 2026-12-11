@@ -314,6 +314,13 @@
     "SettingDescWeatherPlace": "Type a district or neighbourhood for a more precise forecast in a large city."
   },
   "other": {
+    "TodoRemainingCount": "{0} left",
+    "TodoAddEnter": "Add ↵",
+    "ScreenshotModeRegion": "Region",
+    "ScreenshotModeWindow": "Window",
+    "ScreenshotModeFullscreen": "Full screen",
+    "ScreenshotCopy": "Copy",
+    "ScreenshotFolder": "Folder",
     "WorldClockRelativeHours": "{0} h",
     "ClipboardCopied": "Copied",
     "StackShowContents": "Show contents",
@@ -1934,7 +1941,14 @@
     "PrivacyGuardMicSettings": "Mic Privacy",
     "PrivacyGuardCamSettings": "Camera Privacy",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Sign in required",
+    "EmailGoToSettingsShort": "Settings →",
+    "EmailNotSignedIn": "Not signed in",
+    "EmailNotConnectedTitle": "Account not connected",
+    "EmailSetupDescription": "Sign in to your account in Settings to view your emails.",
+    "EmailGoToSettings": "Go to Settings →",
+    "EmailInboxFolder": "Inbox"
   },
   "common": {
     "SearchButtonColor": "Search icon color",

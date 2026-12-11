@@ -1090,6 +1090,10 @@ impl DynamicIslandWindow {
             if self.dispatch_window_action(&action.id) {
                 return;
             }
+            if action.id == "open_flyout" {
+                self.open_flyout_for(&page_id);
+                return;
+            }
             if registry::canonical_widget_id(&page_id) == "brightness" && action.id == "toggle_link"
             {
                 let next = !self.settings.brightness_unison();

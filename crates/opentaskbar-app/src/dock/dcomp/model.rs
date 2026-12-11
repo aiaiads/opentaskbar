@@ -450,10 +450,34 @@ pub enum WidgetChipSpec {
     },
     /// `QuickSettingsWidget.xaml`: 3 compact `27x27` toggle pills (`Wi-Fi`, `Bluetooth`, `Night Light/Focus`)
     QuickSettings { pills: [(String, bool); 3] },
-    /// Screenshot widget: 3 inline capture buttons (Instant Screenshot, Screen Record, Area Snip).
-    Screenshot,
-    /// `KeyboardLayoutWidget.cs`: `[Keyboard 13px] [12px SemiBold TR/EN]`
-    Keyboard { code: String },
+    /// Screenshot widget: left-aligned crop icon + 3 compact mode triggers (`Region`, `Window`, `Full screen`).
+    Screenshot {
+        region_label: String,
+        window_label: String,
+        fullscreen_label: String,
+    },
+    /// Keyboard layout pill: left-aligned keyboard icon + code chip (`TR-Q`) + layout name (`Türkçe Q`).
+    Keyboard { code: String, display_name: String },
+    /// Email compact pill: Gmail/Outlook vector logo + account address + unread badge, or sign-in prompt.
+    Email {
+        provider: crate::widgets::telemetry::EmailProvider,
+        address: String,
+        unread_count: Option<u32>,
+        signed_out: bool,
+        sign_in_label: String,
+        settings_label: String,
+    },
+    /// Todo compact pill: checkbox icon + active task title + remaining count chip (`3 kalan`).
+    Todo {
+        active_task: String,
+        remaining_label: String,
+        has_remaining: bool,
+    },
+    /// FileDrop compact pill: folder icon + file count (`3 dosya`) + muted monochrome type summary (`PDF · PNG · MD`).
+    FileDrop {
+        count_label: String,
+        types_summary: String,
+    },
     /// `AiUsageWidget.cs` dual-bar layout (Claude, Codex, single-row Cursor) with real `Brand.xaml` logo
     AiDual {
         provider_id: &'static str,
@@ -1075,12 +1099,58 @@ impl WidgetChipSpec {
                     })
                     .collect()
             }
-            Self::Screenshot => vec![
-                line("ScreenshotInstantTitle", loc::t("ScreenshotInstantBadge")),
-                line("ScreenshotRecordTitle", "Win+Shift+R".to_owned()),
-                line("ScreenshotSnipTitle", "Win+Shift+S".to_owned()),
-            ],
-            Self::Keyboard { code } => vec![line("Layout", code.clone())],
+            Self::Screenshot {
+                region_label,
+                window_label,
+                fullscreen_label,
+            } => vec![line(
+                "WidgetScreenshot",
+                format!("{region_label} · {window_label} · {fullscreen_label}"),
+            )],
+            Self::Keyboard { code, display_name } => {
+                vec![line(
+                    "WidgetKeyboardLayout",
+                    format!("{code} · {display_name}"),
+                )]
+            }
+            Self::Email {
+                address,
+                unread_count,
+                signed_out,
+                sign_in_label,
+                ..
+            } => {
+                if *signed_out {
+                    vec![line("WidgetEmail", sign_in_label.clone())]
+                } else {
+                    vec![line(
+                        "WidgetEmail",
+                        format!(
+                            "{address} · {}",
+                            unread_count.map_or_else(|| "0".to_owned(), |c| c.to_string())
+                        ),
+                    )]
+                }
+            }
+            Self::Todo {
+                active_task,
+                remaining_label,
+                ..
+            } => vec![line(
+                "WidgetTodo",
+                format!("{active_task} · {remaining_label}"),
+            )],
+            Self::FileDrop {
+                count_label,
+                types_summary,
+            } => {
+                let value = if types_summary.is_empty() {
+                    count_label.clone()
+                } else {
+                    format!("{count_label} · {types_summary}")
+                };
+                vec![line("WidgetFileDrop", value)]
+            }
             Self::AiDual { rows, .. } => rows
                 .iter()
                 .map(|(name, used, _, reset)| {

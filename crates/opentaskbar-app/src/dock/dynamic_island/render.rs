@@ -332,6 +332,7 @@ impl DynamicIslandWindow {
             DEFAULT_WIDGET_ORDER,
         );
         widgets::island_productivity::split_worldclock_pages(&mut ordered, settings);
+        let mut ordered = self.runtime.get().expand_email_pages(&ordered);
 
         let mut saw_stocks = false;
         ordered.retain(|id| {
@@ -2160,6 +2161,7 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
+            let pack7_detail = self.runtime.get().pack7_island_detail(&id, &self.settings);
             let layout = if let Some(rows) = &quotes {
                 island_quote_layout(
                     self.width_dips,
@@ -2246,6 +2248,14 @@ impl DynamicIslandWindow {
                     bottom_inset,
                     spec.actions.len().min(3) + usize::from(open_full),
                 )
+            } else if let Some(ref pack7) = pack7_detail {
+                island_pack7_detail_layout(
+                    self.width_dips,
+                    self.header_height_dips(),
+                    self.height_dips(),
+                    bottom_inset,
+                    pack7,
+                )
             } else {
                 island_detail_layout_with_bottom_inset(
                     self.width_dips,
@@ -2327,11 +2337,16 @@ impl DynamicIslandWindow {
                     weather.forecast.len(),
                 );
             }
+            if let Some(ref pack7) = pack7_detail {
+                let _ = write!(key, "|pack7={pack7:?}");
+            }
             let mut dirty = false;
             if key != self.detail_key {
                 let mut shown = spec.clone();
                 shown.rows.truncate(if is_prayer { 6 } else { 4 });
-                shown.actions.truncate(3);
+                if pack7_detail.is_none() {
+                    shown.actions.truncate(3);
+                }
                 let label = loc::t("WidgetOpenDetails");
                 let render = IslandDetailRender {
                     spec: &shown,
@@ -2349,6 +2364,7 @@ impl DynamicIslandWindow {
                     stats: stats_detail,
                     quotes: quotes.as_deref(),
                     live: shown.live.as_ref(),
+                    pack7: pack7_detail.as_ref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {
