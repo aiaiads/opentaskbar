@@ -4904,6 +4904,23 @@ fn only_widget_less_docks_skip_widget_telemetry_and_quota_alerts() {
 }
 
 #[test]
+fn settings_reload_resets_session_max_scale_to_uncapped() {
+    // Regression (H4): the reload reset used 1.0 as a sentinel, but several
+    // consumers apply session_max_scale as a plain `.min()` cap, pinning
+    // magnification at the merge floor and keeping the spring awake. The
+    // reset must restore the uncapped MAX_FISHEYE_SCALE like the other sites.
+    let src = include_str!("sync/settings.rs");
+    assert!(
+        src.contains("self.session_max_scale = layout::MAX_FISHEYE_SCALE;"),
+        "reload reset must restore the uncapped session maximum"
+    );
+    assert!(
+        !src.contains("self.session_max_scale = 1.0;"),
+        "1.0 is a hard cap for .min() consumers, not an uncapped reset"
+    );
+}
+
+#[test]
 fn widget_less_docks_gate_telemetry_ticks_and_quota_alerts() {
     let src = dock_production_sources();
     assert!(src.contains(

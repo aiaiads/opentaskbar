@@ -280,7 +280,10 @@ impl DockState {
         self.hovered_scroll = None;
         self.hover_mouse_x = None;
         self.stack_hover_x = None;
-        self.session_max_scale = 1.0;
+        // Reset to the uncapped session maximum, NOT 1.0: several consumers
+        // apply session_max_scale as a plain `.min()` cap, so 1.0 would pin
+        // magnification at the merge-target floor and keep the spring awake.
+        self.session_max_scale = layout::MAX_FISHEYE_SCALE;
         self.hover_rest_sm = None;
         self.shell_scales = [1.0; 3];
         self.shell_velocities = [0.0; 3];
