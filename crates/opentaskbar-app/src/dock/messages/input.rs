@@ -1481,9 +1481,7 @@ impl DockState {
         }
         if self.drag.take().is_some() {
             self.pressed_idx = None;
-            self.drag_hover_started = None;
             unsafe {
-                let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
                 let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
             }
             cancelled = true;
@@ -1534,9 +1532,7 @@ impl DockState {
         self.pressed_stack = None;
         self.drag = None;
         self.pressed_idx = None;
-        self.drag_hover_started = None;
         unsafe {
-            let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
             let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
         }
         // Resize cancel restores nothing persisted: the size is only saved by the
@@ -1995,7 +1991,6 @@ mod drag_reorder_tests {
             "self.resize_drag = None;",
             "self.cancel_content_order_drag();",
             "self.pressed_widget = None;",
-            "TIMER_DRAG_HOVER",
             "TIMER_DRAG_MERGE",
             "release_capture(CAP_LEFT)",
             "self.reconcile_pointer_after_interaction();",

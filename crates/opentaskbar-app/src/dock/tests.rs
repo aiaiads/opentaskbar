@@ -1005,7 +1005,6 @@ fn dock_timer_ids_are_unique() {
         TIMER_WINDOW_CLOSE,
         TIMER_WIDGET_ANIM,
         TIMER_REVEALED_GUARD,
-        TIMER_DRAG_HOVER,
         TIMER_HOVER_INTENT,
         TIMER_HIDE_DELAY,
         TIMER_HOTKEY_CAPTURE,
@@ -1353,7 +1352,6 @@ fn gesture_timers_and_input_guards_are_wired_to_their_policies() {
     );
     for needle in [
         "SetCapture(self.hwnd as HWND);",
-        "layout::drag_hover_allowed(external_file_drag_active())",
         "layout::AUTOHIDE_DELAY_MS as u32",
         "release_held_keys()",
         "register_global_hotkeys(hwnd, &state.settings)",

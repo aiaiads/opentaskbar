@@ -1089,24 +1089,6 @@ unsafe extern "system" fn dock_wnd_proc(
             state.evaluate_auto_hide();
             0
         }
-        WM_TIMER if wparam == TIMER_DRAG_HOVER => {
-            unsafe {
-                KillTimer(hwnd, TIMER_DRAG_HOVER);
-            }
-            if state.is_suspended() {
-                state.drag_hover_started = None;
-                return 0;
-            }
-            if let Some(drag) = state.drag
-                && drag.active
-                && let Some(slot) = state.slots.get(drag.idx)
-                && let Some(hwnd_target) = slot.windows.first().map(|w| w.hwnd)
-            {
-                tracker::activate_window(hwnd_target);
-            }
-            state.drag_hover_started = None;
-            0
-        }
         WM_TIMER if wparam == TIMER_PREVIEW_SHOW => {
             unsafe {
                 let _ = KillTimer(hwnd, TIMER_PREVIEW_SHOW);
@@ -1341,7 +1323,6 @@ unsafe extern "system" fn dock_wnd_proc(
                 KillTimer(hwnd, TIMER_WIDGETS);
                 KillTimer(hwnd, TIMER_WIDGET_ANIM);
                 KillTimer(hwnd, TIMER_REVEALED_GUARD);
-                KillTimer(hwnd, TIMER_DRAG_HOVER);
                 KillTimer(hwnd, TIMER_HOVER_INTENT);
                 KillTimer(hwnd, TIMER_HIDE_DELAY);
                 KillTimer(hwnd, TIMER_HOTKEY_CAPTURE);

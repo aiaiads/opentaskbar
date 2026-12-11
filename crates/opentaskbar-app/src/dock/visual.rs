@@ -274,7 +274,6 @@ impl DockState {
             let _ = KillTimer(hwnd, TIMER_WIDGET_ANIM);
             let _ = KillTimer(hwnd, TIMER_CLOCK_SECOND);
             let _ = KillTimer(hwnd, TIMER_REVEALED_GUARD);
-            let _ = KillTimer(hwnd, TIMER_DRAG_HOVER);
             let _ = KillTimer(hwnd, TIMER_DRAG_MERGE);
             let _ = KillTimer(hwnd, TIMER_HIDE_DELAY);
             let _ = KillTimer(hwnd, TIMER_WINDOW_CREATION);

@@ -1742,8 +1742,6 @@ fn content_alignment_and_gesture_toggles_are_decided_by_policy() {
         content_alignment_offset(300.0, 500.0, DockContentAlignment::Center),
         (0.0, 0.0)
     );
-    assert!(drag_hover_allowed(true));
-    assert!(!drag_hover_allowed(false));
     assert!(use_hover_icon(true, true, true));
     assert!(!use_hover_icon(true, false, true));
     assert!(!use_hover_icon(true, true, false));

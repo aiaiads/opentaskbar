@@ -753,19 +753,11 @@ impl DockState {
             self.hovered_shell = None;
             self.hovered_stack = None;
             self.stack_hover_x = None;
-            // `MainWindow.DragDrop`: only an external file drag hovering a
-            // running app for 450 ms brings that app forward.
-            if layout::drag_hover_allowed(external_file_drag_active()) {
-                self.drag_hover_started = Some(Instant::now());
-                unsafe {
-                    SetTimer(
-                        self.hwnd as HWND,
-                        TIMER_DRAG_HOVER,
-                        layout::DRAG_HOVER_MS as u32,
-                        None,
-                    );
-                }
-            }
+            // No 450 ms bring-to-front gesture here: this path only runs for
+            // internal icon drags (the dock has no OLE drop target for real
+            // external file drags), and clipboard CF_HDROP presence is sticky
+            // state from earlier copies — it must never activate an app
+            // mid-reorder. (H2)
         }
         self.drag = Some(drag);
         if drag.active && !self.slots.is_empty() {
@@ -984,10 +976,8 @@ impl DockState {
             return false;
         };
         unsafe {
-            let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_HOVER);
             let _ = KillTimer(self.hwnd as HWND, TIMER_DRAG_MERGE);
         }
-        self.drag_hover_started = None;
         if drag.active {
             if let Some(target_idx) = drag.merge_target {
                 self.drag = None;

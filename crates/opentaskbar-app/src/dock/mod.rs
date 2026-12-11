@@ -190,7 +190,6 @@ const WINDOW_CLOSE_IDLE_MS: u32 = 250;
 const WINDOW_CLOSE_FAST_HOLD: Duration = Duration::from_millis(600);
 const TIMER_WIDGET_ANIM: usize = 7;
 const TIMER_REVEALED_GUARD: usize = 8;
-const TIMER_DRAG_HOVER: usize = 9;
 const TIMER_HOVER_INTENT: usize = 10;
 /// `DockMetrics.AutoHideDelayMs`: delayed hide after the pointer leaves.
 const TIMER_HIDE_DELAY: usize = 11;
@@ -565,9 +564,11 @@ pub(crate) fn maybe_trim_working_set() {
     drop(last);
 }
 
-/// `CF_HDROP` is placed on the clipboard by Explorer's OLE file drag. Checking it
-/// once when a dock drag becomes active keeps the 450 ms bring-to-front gesture
-/// scoped to external file drags rather than ordinary icon reordering.
+/// `CF_HDROP` is placed on the clipboard by Explorer's OLE file drag. Used by
+/// the Dynamic Island shelf drag zone to recognise an external file drag.
+/// (The dock's former 450 ms bring-to-front gesture was removed: it could
+/// only fire during internal icon drags, where clipboard CF_HDROP presence
+/// is sticky state from earlier copies.)
 const CF_HDROP: u32 = 15;
 
 #[link(name = "user32")]

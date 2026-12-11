@@ -28,7 +28,6 @@ pub const LLKHF_ALTDOWN: u32 = 0x20;
 /// Win32 class name of the shell's per-monitor XAML/CoreWindow island host.
 pub const CORE_WINDOW_CLASS: &str = "windows.ui.core.corewindow";
 pub const HOVER_INTENT_MS: u64 = 350;
-pub const DRAG_HOVER_MS: u64 = 450;
 /// First-hover debounce before the thumbnail preview is shown.
 ///
 /// 100 ms keeps a short grace so a fast sweep across the dock does not flicker
@@ -330,12 +329,6 @@ pub fn content_alignment_offset(
         DockContentAlignment::Right => (slack.round(), 0.0),
         DockContentAlignment::Split => (0.0, slack.round()),
     }
-}
-
-/// The 450 ms bring-to-front gesture is for *external* shell file drags only.
-/// Reordering a dock icon must never activate an unrelated application.
-pub fn drag_hover_allowed(external_file_drag: bool) -> bool {
-    external_file_drag
 }
 
 /// Plain wheel step for an overflowing dock (two cells per notch, C parity).
