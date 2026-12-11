@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "마이크 개인정보",
     "PrivacyGuardCamSettings": "카메라 개인정보",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "로그인 필요",
+    "EmailGoToSettingsShort": "설정 →",
+    "EmailNotSignedIn": "로그인되지 않음",
+    "EmailNotConnectedTitle": "계정 연결 안 됨",
+    "EmailSetupDescription": "이메일을 보려면 설정에서 계정에 로그인하세요.",
+    "EmailGoToSettings": "설정으로 이동 →",
+    "EmailInboxFolder": "받은 편지함",
+    "TodoRemainingCount": "{0}개 남음",
+    "TodoAddEnter": "추가 ↵",
+    "ScreenshotModeRegion": "영역",
+    "ScreenshotModeWindow": "창",
+    "ScreenshotModeFullscreen": "전체 화면",
+    "ScreenshotCopy": "복사",
+    "ScreenshotFolder": "폴더"
   },
   "common": {
     "SearchButtonColor": "검색 아이콘 색",

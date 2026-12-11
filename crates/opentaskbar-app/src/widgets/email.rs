@@ -59,6 +59,120 @@ pub(crate) fn email_account_value(account: &telemetry::EmailAccountSnapshot) -> 
     )
 }
 
+/// Parses a virtual per-account email page ID (`"email:0"`, `"email:1"`, ...).
+pub(crate) fn email_page_account_index(widget_id: &str) -> Option<usize> {
+    let trimmed = widget_id.trim();
+    let (prefix, idx) = trimmed.split_once(':')?;
+    if !prefix.eq_ignore_ascii_case("email") {
+        return None;
+    }
+    idx.parse::<usize>().ok()
+}
+
+/// Returns whether `widget_id` is the Email widget or one of its per-account pages (`"email:0"`).
+pub(crate) fn is_email_widget_id(widget_id: &str) -> bool {
+    let trimmed = widget_id.trim();
+    trimmed.eq_ignore_ascii_case("email") || email_page_account_index(trimmed).is_some()
+}
+
+/// Expands `"email"` into separate Dynamic Island pages (`"email:0"`, `"email:1"`, ...)
+/// when multiple accounts are connected, preserving `"email"` for 0 or 1 account.
+pub(crate) fn expand_email_island_pages(
+    widget_ids: &[String],
+    accounts: &[telemetry::EmailAccountSnapshot],
+) -> Vec<String> {
+    if accounts.len() <= 1 {
+        return widget_ids.to_vec();
+    }
+    let mut out = Vec::with_capacity(widget_ids.len() + accounts.len().saturating_sub(1));
+    for id in widget_ids {
+        if id.trim().eq_ignore_ascii_case("email") {
+            for idx in 0..accounts.len() {
+                out.push(format!("email:{idx}"));
+            }
+        } else {
+            out.push(id.clone());
+        }
+    }
+    out
+}
+
+/// Resolves the specific account targeted by `"email"` or `"email:<idx>"`.
+pub(crate) fn email_account_for_page<'a>(
+    display: &'a EmailActivityDisplay,
+    widget_id: &str,
+) -> Option<&'a telemetry::EmailAccountSnapshot> {
+    if let Some(idx) = email_page_account_index(widget_id) {
+        display
+            .accounts
+            .get(idx)
+            .or_else(|| display.accounts.first())
+    } else {
+        display.accounts.first()
+    }
+}
+
+/// True when the targeted email page is not signed in or requires re-authentication.
+pub(crate) fn email_page_needs_auth(
+    display: &EmailActivityDisplay,
+    account: Option<&telemetry::EmailAccountSnapshot>,
+) -> bool {
+    (match account {
+        None => true,
+        Some(acct) => {
+            acct.state == telemetry::EmailAccountState::AuthenticationRequired
+                || (acct.unread_count.is_none()
+                    && acct.state != telemetry::EmailAccountState::Available)
+        }
+    }) || matches!(
+        display.state_key,
+        "EmailClientIdMissing"
+            | "EmailClientIdChanged"
+            | "EmailNotConnected"
+            | "EmailAuthenticationRequired"
+    ) && account.is_none_or(|a| a.stale || a.unread_count.is_none())
+}
+
+/// Computes up to two uppercase initials for circular sender/account profile avatars.
+pub(crate) fn email_avatar_initials(label: &str) -> String {
+    let base = label.split('@').next().unwrap_or(label).trim();
+    let mut parts = base
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty());
+    let first = parts.next();
+    let second = parts.next();
+    match (first, second) {
+        (Some(a), Some(b)) => {
+            let mut out = String::new();
+            if let Some(c) = a.chars().next() {
+                out.extend(c.to_uppercase());
+            }
+            if let Some(c) = b.chars().next() {
+                out.extend(c.to_uppercase());
+            }
+            out
+        }
+        (Some(a), None) => a.chars().take(2).flat_map(char::to_uppercase).collect(),
+        _ => "?".to_owned(),
+    }
+}
+
+/// Deterministic soft accent RGB for a sender/account circular avatar.
+pub(crate) fn email_avatar_color(seed: &str) -> (u8, u8, u8) {
+    const PALETTE: &[(u8, u8, u8)] = &[
+        (0xd0, 0x56, 0x7a), // rose
+        (0x7a, 0x62, 0xd8), // violet
+        (0xe0, 0x78, 0x2e), // amber
+        (0x26, 0x99, 0x8a), // teal
+        (0x3a, 0x7f, 0xd0), // blue
+        (0x2e, 0x9a, 0x62), // green
+    ];
+    let hash = seed.bytes().fold(0_usize, |acc, b| {
+        acc.wrapping_mul(31).wrapping_add(usize::from(b))
+    });
+    PALETTE[hash % PALETTE.len()]
+}
+
 pub(crate) fn email_chip_text(display: &EmailActivityDisplay) -> (String, String) {
     let top = display.total_unread.map_or_else(
         || loc::t("WidgetEmail"),

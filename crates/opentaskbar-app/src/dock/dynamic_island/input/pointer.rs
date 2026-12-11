@@ -892,7 +892,11 @@ impl DynamicIslandWindow {
         else {
             return;
         };
-        if let Some(action) = spec.actions.get(index).filter(|_| index < 3) {
+        if let Some(action) = spec.actions.get(index) {
+            if action.id == "open_flyout" {
+                self.open_flyout_for(&page_id);
+                return;
+            }
             if registry::canonical_widget_id(&page_id) == "brightness" && action.id == "toggle_link"
             {
                 let next = !self.settings.brightness_unison();

@@ -754,6 +754,14 @@ pub struct IslandNotchStatsLayout {
     pub scroll_offset: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct IslandPack7Layout {
+    pub header: DipRect,
+    pub body: DipRect,
+    pub footer: Option<DipRect>,
+    pub extra: Vec<DipRect>,
+}
+
 /// Expanded detail card geometry shared by the renderer and the hit tester.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandDetailLayout {
@@ -767,6 +775,7 @@ pub struct IslandDetailLayout {
     pub clock: Option<IslandClockLayout>,
     pub weather: Option<IslandWeatherLayout>,
     pub notch_stats: Option<IslandNotchStatsLayout>,
+    pub pack7: Option<IslandPack7Layout>,
 }
 
 /// Cycles an optional keyboard-focused control index forward or backward across `0..count`.
@@ -935,6 +944,220 @@ pub fn island_detail_layout_with_bottom_inset(
         clock: None,
         weather: None,
         notch_stats: None,
+        pack7: None,
+    }
+}
+
+/// Computes layout for Pack 7 expanded Dynamic Island cards (Email, Todo, FileDrop,
+/// KeyboardLayout, Screenshot) so rendering and hit-testing share one exact geometry snapshot.
+pub fn island_pack7_detail_layout(
+    width_dips: f32,
+    header_h: f32,
+    total_h: f32,
+    bottom_inset: f32,
+    detail: &crate::dock::dcomp::IslandPack7Detail,
+) -> IslandDetailLayout {
+    use crate::dock::dcomp::IslandPack7Detail;
+
+    let width = if width_dips.is_finite() {
+        width_dips.max(120.0)
+    } else {
+        island_geo::EXPANDED_PREFERRED_MIN_DIPS
+    };
+    let px = island_geo::DETAILS_PADDING_X_DIPS;
+    let top = header_h + island_geo::DETAILS_PADDING_TOP_DIPS;
+    let bottom = (total_h - bottom_inset.max(0.0)).max(top + 60.0);
+    let panel = (px, top, (width - px).max(px + 80.0), bottom);
+    let inner_l = panel.0 + 14.0;
+    let inner_r = (panel.2 - 14.0).max(inner_l + 40.0);
+    let inner_t = panel.1 + 10.0;
+    let inner_b = (panel.3 - 10.0).max(inner_t + 40.0);
+    let inner_w = inner_r - inner_l;
+
+    let hd_h = 22.0_f32;
+    let header = (inner_l, inner_t, inner_r, (inner_t + hd_h).min(inner_b));
+    let body_t = (header.3 + 8.0).min(inner_b);
+    let body = (inner_l, body_t, inner_r, inner_b);
+    let mut rows = Vec::new();
+    let mut buttons = Vec::new();
+    let mut footer = None;
+    let mut extra = Vec::new();
+
+    match detail {
+        IslandPack7Detail::Email(email) => {
+            if email.signed_out {
+                // Setup card: 38x38 icon box at left + text + primary button aligned under text.
+                let icon_rect = (inner_l, body_t + 4.0, inner_l + 38.0, body_t + 42.0);
+                let text_l = (inner_l + 50.0).min(inner_r - 20.0);
+                let btn_t = (body_t + 54.0).min(inner_b - 30.0).max(body_t + 26.0);
+                let btn_w = (email.setup_button.chars().count() as f32 * 7.2 + 28.0)
+                    .clamp(112.0, (inner_r - text_l).max(96.0));
+                let btn = (
+                    text_l,
+                    btn_t,
+                    (text_l + btn_w).min(inner_r),
+                    (btn_t + 30.0).min(inner_b),
+                );
+                extra.push(icon_rect);
+                buttons.push(btn);
+            } else {
+                let foot_h = 26.0_f32;
+                let foot_t = (inner_b - foot_h).max(body_t + 24.0);
+                footer = Some((inner_l, foot_t, inner_r, inner_b));
+                let list_b = (foot_t - 6.0).max(body_t);
+                let count = email.rows.len().min(3);
+                if count > 0 {
+                    let rh = ((list_b - body_t) / count as f32).clamp(24.0, 38.0);
+                    for i in 0..count {
+                        let y0 = body_t + i as f32 * rh;
+                        rows.push((inner_l, y0, inner_r, (y0 + rh - 2.0).min(list_b)));
+                    }
+                }
+                let btn_h = 22.0_f32;
+                let btn_y = foot_t + (foot_h - btn_h) * 0.5;
+                let refresh_w = 68.0_f32;
+                let inbox_w = 84.0_f32;
+                let refresh_l = (inner_r - refresh_w).max(inner_l + 80.0);
+                let inbox_l = (refresh_l - 6.0 - inbox_w).max(inner_l + 40.0);
+                buttons.push((
+                    inbox_l,
+                    btn_y,
+                    (inbox_l + inbox_w).min(refresh_l - 4.0),
+                    btn_y + btn_h,
+                ));
+                buttons.push((refresh_l, btn_y, inner_r, btn_y + btn_h));
+            }
+        }
+        IslandPack7Detail::Todo(todo) => {
+            let compose_h = 34.0_f32;
+            let compose_t = (inner_b - compose_h).max(body_t + 20.0);
+            let compose_rect = (inner_l, compose_t, inner_r, inner_b);
+            let list_b = (compose_t - 8.0).max(body_t);
+            let count = todo.tasks.len().min(4);
+            if count > 0 {
+                let rh = ((list_b - body_t) / count as f32).clamp(22.0, 30.0);
+                for i in 0..count {
+                    let y0 = body_t + i as f32 * rh;
+                    let r = (inner_l, y0, inner_r, (y0 + rh - 2.0).min(list_b));
+                    rows.push(r);
+                    buttons.push(r);
+                }
+            }
+            footer = Some(compose_rect);
+            buttons.push(compose_rect);
+        }
+        IslandPack7Detail::FileDrop(fd) => {
+            // Header clear button on right of header
+            let clear_w = 62.0_f32;
+            buttons.push((
+                (inner_r - clear_w).max(inner_l + 60.0),
+                header.1,
+                inner_r,
+                header.3,
+            ));
+            // Dashed drop zone at top of body
+            let drop_h = 42.0_f32;
+            let drop_rect = (
+                inner_l,
+                body_t,
+                inner_r,
+                (body_t + drop_h).min(inner_b - 24.0),
+            );
+            extra.push(drop_rect);
+            buttons.push(drop_rect);
+            // Horizontal side-by-side equal columns (up to 3 tiles)
+            let tiles_t = (drop_rect.3 + 8.0).min(inner_b);
+            let tile_count = fd.files.len().min(3);
+            if tile_count > 0 && inner_b - tiles_t >= 28.0 {
+                let cols = 3usize;
+                let gap = 8.0_f32;
+                let col_w = ((inner_w - gap * (cols - 1) as f32) / cols as f32).max(40.0);
+                for i in 0..tile_count {
+                    let x0 = inner_l + i as f32 * (col_w + gap);
+                    let x1 = (x0 + col_w).min(inner_r);
+                    let tile_rect = (x0, tiles_t, x1, inner_b);
+                    let rm_rect = (
+                        (x1 - 20.0).max(x0),
+                        tiles_t + 3.0,
+                        x1 - 3.0,
+                        (tiles_t + 20.0).min(inner_b),
+                    );
+                    rows.push(tile_rect);
+                    // Put remove-x before tile_main because `hit_action` returns the first matching rect.
+                    buttons.push(rm_rect);
+                    buttons.push(tile_rect);
+                }
+            }
+        }
+        IslandPack7Detail::Keyboard(kb) => {
+            let count = kb.rows.len().min(4);
+            if count > 0 {
+                let gap = 3.0_f32;
+                let avail_h = (inner_b - body_t).max(20.0);
+                let rh = ((avail_h - gap * count.saturating_sub(1) as f32) / count as f32)
+                    .clamp(24.0, 36.0);
+                for i in 0..count {
+                    let y0 = body_t + i as f32 * (rh + gap);
+                    let r = (inner_l, y0, inner_r, (y0 + rh).min(inner_b));
+                    rows.push(r);
+                    buttons.push(r);
+                }
+            }
+        }
+        IslandPack7Detail::Screenshot(_) => {
+            // 3 equal-width capture mode buttons at top + compact last-capture row at bottom.
+            let last_h = 44.0_f32;
+            let last_t = (inner_b - last_h).max(body_t + 40.0);
+            let modes_b = (last_t - 10.0).max(body_t + 34.0);
+            let gap = 8.0_f32;
+            let mode_w = ((inner_w - gap * 2.0) / 3.0).max(40.0);
+            for i in 0..3 {
+                let x0 = inner_l + i as f32 * (mode_w + gap);
+                let x1 = (x0 + mode_w).min(inner_r);
+                buttons.push((x0, body_t, x1, modes_b));
+            }
+            footer = Some((inner_l, last_t, inner_r, inner_b));
+            // Bottom row: 52x32 thumbnail + filename + Copy / Folder buttons
+            let thumb = (
+                inner_l,
+                last_t + 6.0,
+                inner_l + 52.0,
+                (last_t + 38.0).min(inner_b),
+            );
+            extra.push(thumb);
+            let btn_h = 26.0_f32;
+            let btn_y = last_t + (last_h - btn_h) * 0.5;
+            let folder_w = 66.0_f32;
+            let copy_w = 68.0_f32;
+            let folder_l = (inner_r - folder_w).max(thumb.2 + 40.0);
+            let copy_l = (folder_l - 6.0 - copy_w).max(thumb.2 + 20.0);
+            buttons.push((
+                copy_l,
+                btn_y,
+                (copy_l + copy_w).min(folder_l - 4.0),
+                btn_y + btn_h,
+            ));
+            buttons.push((folder_l, btn_y, inner_r, btn_y + btn_h));
+        }
+    }
+
+    IslandDetailLayout {
+        panel,
+        title: header,
+        headline: header,
+        subtitle: header,
+        rows,
+        buttons,
+        media: None,
+        clock: None,
+        weather: None,
+        notch_stats: None,
+        pack7: Some(IslandPack7Layout {
+            header,
+            body,
+            footer,
+            extra,
+        }),
     }
 }
 
@@ -1117,6 +1340,7 @@ pub fn island_notch_stats_detail_layout(
         clock: None,
         weather: None,
         notch_stats: Some(notch_stats),
+        pack7: None,
     }
 }
 
@@ -1224,6 +1448,7 @@ pub fn island_media_detail_layout(
         clock: None,
         weather: None,
         notch_stats: None,
+        pack7: None,
     }
 }
 
@@ -1346,6 +1571,7 @@ pub fn island_clock_detail_layout(
         }),
         weather: None,
         notch_stats: None,
+        pack7: None,
     }
 }
 
@@ -1466,6 +1692,7 @@ pub fn island_weather_detail_layout(
             forecast_rows,
         }),
         notch_stats: None,
+        pack7: None,
     }
 }
 

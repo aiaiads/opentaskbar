@@ -274,7 +274,12 @@ impl WidgetRuntime {
                 }
             };
         }
-        let id = canonical_widget_id(id);
+        let raw_id = id;
+        let id = if email::is_email_widget_id(raw_id) {
+            "email"
+        } else {
+            canonical_widget_id(raw_id)
+        };
         if let Some(analytics) = telemetry::analytics_provider_meta(id) {
             let snap = self
                 .analytics
@@ -618,15 +623,22 @@ impl WidgetRuntime {
             }
             "email" => {
                 let display = email_activity_display_from_shared(&self.email_activity);
-                let (top, bottom) = email_chip_text(&display);
-                WidgetChipSpec::Simple {
-                    icon: crate::design::icons::lucide("IconBell")
-                        .map_or(WidgetIcon::Glyph(0xE7F4), |path| {
-                            WidgetIcon::PathData(path.to_owned())
-                        }),
-                    icon_color: pal.widget_accent,
-                    top,
-                    bottom,
+                let account = email::email_account_for_page(&display, raw_id);
+                let signed_out = email::email_page_needs_auth(&display, account);
+                let provider = account.map_or(
+                    telemetry::EmailProvider::Generic,
+                    telemetry::EmailAccountSnapshot::provider,
+                );
+                let address = account.map(|acct| acct.address.clone()).unwrap_or_default();
+                let unread_count =
+                    account.and_then(|acct| acct.unread_count.filter(|_| !acct.stale));
+                WidgetChipSpec::Email {
+                    provider,
+                    address,
+                    unread_count,
+                    signed_out,
+                    sign_in_label: loc::t("EmailSignInRequired"),
+                    settings_label: loc::t("EmailGoToSettingsShort"),
                 }
             }
             "dayprogress" => {
@@ -1071,7 +1083,7 @@ impl WidgetRuntime {
                     ],
                 }
             }
-            "quicknotes" | "todo" | "filedrop" => {
+            "quicknotes" => {
                 let summary = self.local_widget_store.lock().map_or_else(
                     |_| ("!".to_owned(), loc::t("LocalWidgetDataError"), true),
                     |store| {
@@ -1083,11 +1095,7 @@ impl WidgetRuntime {
                     },
                 );
                 WidgetChipSpec::Simple {
-                    icon: WidgetIcon::Glyph(match id {
-                        "quicknotes" => 0xE70B,
-                        "todo" => 0xE8FB,
-                        _ => 0xE8B7,
-                    }),
+                    icon: WidgetIcon::Glyph(0xE70B),
                     icon_color: if summary.2 {
                         pal.danger
                     } else {
@@ -1095,6 +1103,74 @@ impl WidgetRuntime {
                     },
                     top: summary.0,
                     bottom: summary.1,
+                }
+            }
+            "todo" => {
+                let (active_task, remaining_count) = self.local_widget_store.lock().map_or_else(
+                    |_| (loc::t("LocalWidgetDataError"), 0usize),
+                    |store| {
+                        let tasks = store
+                            .data()
+                            .map(local_widgets::ordered_tasks)
+                            .unwrap_or_default();
+                        let remaining: Vec<_> =
+                            tasks.iter().filter(|task| !task.completed).collect();
+                        let title = remaining
+                            .first()
+                            .map(|task| task.title.clone())
+                            .or_else(|| tasks.first().map(|task| task.title.clone()))
+                            .unwrap_or_else(|| loc::t("TodoAllClear"));
+                        (title, remaining.len())
+                    },
+                );
+                let remaining_label = if remaining_count == 0 {
+                    loc::t("TodoAllClear")
+                } else {
+                    loc::t_fmt("TodoRemainingCount", &[&remaining_count.to_string()])
+                };
+                WidgetChipSpec::Todo {
+                    active_task,
+                    remaining_label,
+                    has_remaining: remaining_count > 0,
+                }
+            }
+            "filedrop" => {
+                let (count_label, types_summary) = self.local_widget_store.lock().map_or_else(
+                    |_| (loc::t("LocalWidgetDataError"), String::new()),
+                    |store| {
+                        let entries = store
+                            .data()
+                            .map(local_widgets::ordered_file_drop_entries)
+                            .unwrap_or_default();
+                        let count = entries.len();
+                        let count_label = if count == 0 {
+                            loc::t("FileDropEmpty")
+                        } else if count == 1 {
+                            loc::t_fmt("FileDropCountOne", &[&count.to_string()])
+                        } else {
+                            loc::t_fmt("FileDropCountMany", &[&count.to_string()])
+                        };
+                        let mut exts: Vec<String> = Vec::new();
+                        for entry in &entries {
+                            let ext = std::path::Path::new(&entry.path)
+                                .extension()
+                                .and_then(|s| s.to_str())
+                                .map(str::to_ascii_uppercase)
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or_else(|| "FILE".to_owned());
+                            if !exts.contains(&ext) {
+                                exts.push(ext);
+                                if exts.len() == 3 {
+                                    break;
+                                }
+                            }
+                        }
+                        (count_label, exts.join(" · "))
+                    },
+                );
+                WidgetChipSpec::FileDrop {
+                    count_label,
+                    types_summary,
                 }
             }
             "clipboardhistory" => {
@@ -1118,9 +1194,26 @@ impl WidgetRuntime {
                     bottom: summary.1,
                 }
             }
-            "keyboard" => WidgetChipSpec::Keyboard {
-                code: self.current_keyboard_code(),
-            },
+            "keyboard" => {
+                let code = self.current_keyboard_code();
+                let display_name = self
+                    .keyboard_layouts_cache
+                    .as_ref()
+                    .and_then(|cache| {
+                        cache
+                            .layouts
+                            .iter()
+                            .find(|(_, c, _)| c == &code)
+                            .map(|(_, _, d)| d.clone())
+                    })
+                    .unwrap_or_else(|| {
+                        telemetry::installed_keyboard_layouts()
+                            .into_iter()
+                            .find(|(_, c, _)| c == &code)
+                            .map_or_else(|| code.clone(), |(_, _, d)| d)
+                    });
+                WidgetChipSpec::Keyboard { code, display_name }
+            }
             "awake" => {
                 let snapshot = self.awake.snapshot(settings, Instant::now());
                 WidgetChipSpec::Awake {
@@ -1172,7 +1265,11 @@ impl WidgetRuntime {
                     primary_followers,
                 }
             }
-            "screenshot" => WidgetChipSpec::Screenshot,
+            "screenshot" => WidgetChipSpec::Screenshot {
+                region_label: loc::t("ScreenshotModeRegion"),
+                window_label: loc::t("ScreenshotModeWindow"),
+                fullscreen_label: loc::t("ScreenshotModeFullscreen"),
+            },
             "social_youtube" => {
                 let configured = telemetry::social_is_configured(
                     telemetry::SOCIAL_YOUTUBE_ID,
@@ -1274,6 +1371,7 @@ impl WidgetRuntime {
             },
             _ => WidgetChipSpec::Keyboard {
                 code: id.chars().take(3).collect::<String>().to_uppercase(),
+                display_name: String::new(),
             },
         }
     }
@@ -2167,9 +2265,9 @@ impl WidgetRuntime {
             "screenshot" => {
                 let action_id =
                     match widget_screenshot::screenshot_chip_zone(rel_x_dips, width_dips) {
-                        0 => widget_screenshot::SCREENSHOT_ACTION_INSTANT,
-                        1 => widget_screenshot::SCREENSHOT_ACTION_RECORD,
-                        _ => widget_screenshot::SCREENSHOT_ACTION_SNIP,
+                        0 => widget_screenshot::SCREENSHOT_ACTION_SNIP,
+                        1 => widget_screenshot::SCREENSHOT_ACTION_WINDOW,
+                        _ => widget_screenshot::SCREENSHOT_ACTION_INSTANT,
                     };
                 if widget_screenshot::handle_screenshot_flyout_action(action_id) {
                     DirectClickOutcome::Handled

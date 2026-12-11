@@ -903,7 +903,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(breakdown, [("Stripe", 2.0 / 3.0), ("Polar", 1.0 / 3.0)]);
+        assert_eq!(
+            breakdown,
+            [("fin_stripe", 2.0 / 3.0), ("fin_polar", 1.0 / 3.0)]
+        );
 
         let unavailable = TotalRevenueSummary {
             connected_count: 0,

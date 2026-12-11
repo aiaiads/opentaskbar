@@ -318,6 +318,7 @@ impl DynamicIslandWindow {
             Some(&settings.widget_order),
             DEFAULT_WIDGET_ORDER,
         );
+        let ordered = self.runtime.get().expand_email_pages(&ordered);
 
         let selected_id = self.current_widget_id().map(str::to_owned);
         if ordered != self.page_ids {
@@ -1844,6 +1845,7 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
+            let pack7_detail = self.runtime.get().pack7_island_detail(&id, &self.settings);
             let layout = if let Some(stats) = stats_detail {
                 let process_count = match &stats.processes {
                     widgets::IslandStatsProcesses::Ready(rows) => rows.len(),
@@ -1880,6 +1882,14 @@ impl DynamicIslandWindow {
                     WEATHER_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                     weather_detail.as_ref().map_or(0, |w| w.forecast.len()),
+                )
+            } else if let Some(ref pack7) = pack7_detail {
+                island_pack7_detail_layout(
+                    self.width_dips,
+                    self.header_height_dips(),
+                    self.height_dips(),
+                    bottom_inset,
+                    pack7,
                 )
             } else {
                 island_detail_layout_with_bottom_inset(
@@ -1950,11 +1960,16 @@ impl DynamicIslandWindow {
                     weather.forecast.len(),
                 );
             }
+            if let Some(ref pack7) = pack7_detail {
+                let _ = write!(key, "|pack7={pack7:?}");
+            }
             let mut dirty = false;
             if key != self.detail_key {
                 let mut shown = spec.clone();
                 shown.rows.truncate(if is_prayer { 6 } else { 4 });
-                shown.actions.truncate(3);
+                if pack7_detail.is_none() {
+                    shown.actions.truncate(3);
+                }
                 let label = loc::t("WidgetOpenDetails");
                 let render = IslandDetailRender {
                     spec: &shown,
@@ -1970,6 +1985,7 @@ impl DynamicIslandWindow {
                     clock: clock_detail.as_ref(),
                     weather: weather_detail.as_ref(),
                     stats: stats_detail,
+                    pack7: pack7_detail.as_ref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {

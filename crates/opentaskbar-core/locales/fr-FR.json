@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "Confidentialité micro",
     "PrivacyGuardCamSettings": "Confidentialité caméra",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Connexion requise",
+    "EmailGoToSettingsShort": "Paramètres →",
+    "EmailNotSignedIn": "Non connecté",
+    "EmailNotConnectedTitle": "Compte non connecté",
+    "EmailSetupDescription": "Connectez-vous dans les Paramètres pour afficher vos e-mails.",
+    "EmailGoToSettings": "Ouvrir les Paramètres →",
+    "EmailInboxFolder": "Boîte de réception",
+    "TodoRemainingCount": "{0} restantes",
+    "TodoAddEnter": "Ajouter ↵",
+    "ScreenshotModeRegion": "Zone",
+    "ScreenshotModeWindow": "Fenêtre",
+    "ScreenshotModeFullscreen": "Plein écran",
+    "ScreenshotCopy": "Copier",
+    "ScreenshotFolder": "Dossier"
   },
   "common": {
     "SearchButtonColor": "Couleur de l’icône de recherche",

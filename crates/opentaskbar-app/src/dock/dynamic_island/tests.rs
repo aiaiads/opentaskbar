@@ -1930,14 +1930,13 @@ fn finance_widgets_participate_in_dynamic_island_order_and_details() {
         "fin_shopify",
     ] {
         assert!(
-            DEFAULT_WIDGET_ORDER.contains(&id),
-            "{id} missing from Dynamic Island default order"
+            !DEFAULT_WIDGET_ORDER.contains(&id),
+            "{id} should be retired from Dynamic Island default order"
         );
         assert!(width_for_page(id, false) >= 120.0);
         assert!(width_for_page(id, true) >= 540.0);
         let detail = runtime.island_detail_spec(id, &settings);
         assert_eq!(detail.widget_id, id);
-        assert!(detail.has_full_flyout, "{id} should expose full flyout");
         assert!(
             !detail.actions.is_empty(),
             "{id} should expose island actions"

@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "麥克風隱私權",
     "PrivacyGuardCamSettings": "攝影機隱私權",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "需要登入",
+    "EmailGoToSettingsShort": "設定 →",
+    "EmailNotSignedIn": "尚未登入",
+    "EmailNotConnectedTitle": "帳戶未連結",
+    "EmailSetupDescription": "請在設定中登入帳戶以檢視郵件。",
+    "EmailGoToSettings": "前往設定 →",
+    "EmailInboxFolder": "收件匣",
+    "TodoRemainingCount": "剩餘 {0}",
+    "TodoAddEnter": "新增 ↵",
+    "ScreenshotModeRegion": "區域",
+    "ScreenshotModeWindow": "視窗",
+    "ScreenshotModeFullscreen": "全螢幕",
+    "ScreenshotCopy": "複製",
+    "ScreenshotFolder": "資料夾"
   },
   "common": {
     "SearchButtonColor": "搜尋圖示顏色",

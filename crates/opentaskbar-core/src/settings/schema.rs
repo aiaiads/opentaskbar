@@ -7,9 +7,10 @@ use std::hash::BuildHasher;
 use crate::settings::*;
 
 pub fn is_retired_widget(id: &str) -> bool {
+    let trimmed = id.trim();
     RETIRED_WIDGET_IDS
         .iter()
-        .any(|retired| id.eq_ignore_ascii_case(retired))
+        .any(|retired| trimmed.eq_ignore_ascii_case(retired) || eq_compact_ascii(trimmed, retired))
 }
 
 pub fn map_string_array(value: &mut Value, mut convert: impl FnMut(&str) -> Vec<String>) {
@@ -80,10 +81,16 @@ pub fn is_retired_list_widget(id: &str) -> bool {
 }
 
 pub fn is_retired_dock_item(id: &str) -> bool {
-    is_retired_ai_provider_widget(id)
-        || RETIRED_WIDGET_IDS
-            .iter()
-            .any(|retired| id.eq_ignore_ascii_case(&format!("widget:{retired}")))
+    if is_retired_ai_provider_widget(id) {
+        return true;
+    }
+    let trimmed = id.trim();
+    if let Some((prefix, rest)) = trimmed.split_once(':')
+        && prefix.eq_ignore_ascii_case("widget")
+    {
+        return is_retired_widget(rest);
+    }
+    false
 }
 
 pub fn strip_retired_json_arrays(obj: &mut Map<String, Value>) {
@@ -170,6 +177,22 @@ pub fn migrate_widget_lists(map: &mut Map<String, Value>) {
     strip_retired_json_arrays(map);
     if let Some(value) = map.get_mut("WidgetDensityOverrides") {
         filter_object_keys(value, |key| !is_retired_list_widget(key));
+    }
+    if let Some(value) = map.get_mut("DynamicIslandPlacements") {
+        filter_object_keys(value, |key| !is_retired_list_widget(key));
+    }
+    if let Some(value) = map.get_mut("DynamicIslandWidgetOrders")
+        && let Some(orders) = value.as_object_mut()
+    {
+        for list in orders.values_mut() {
+            map_string_array(list, |id| {
+                if is_retired_list_widget(id) {
+                    Vec::new()
+                } else {
+                    vec![id.to_owned()]
+                }
+            });
+        }
     }
     if let Some(profiles) = map.get_mut("Profiles").and_then(Value::as_array_mut) {
         for profile in profiles.iter_mut().filter_map(Value::as_object_mut) {
@@ -532,6 +555,27 @@ impl DockSettings {
         );
         self.widget_density_overrides
             .retain(|id, _| !is_retired_list_widget(id));
+        self.dynamic_island_placements
+            .retain(|id, _| !is_retired_list_widget(id));
+        for order in self.dynamic_island_widget_orders.values_mut() {
+            order.retain(|id| !is_retired_list_widget(id));
+        }
+        if let Some(value) = self.extra.get_mut("DynamicIslandPlacements") {
+            filter_object_keys(value, |key| !is_retired_list_widget(key));
+        }
+        if let Some(value) = self.extra.get_mut("DynamicIslandWidgetOrders")
+            && let Some(orders) = value.as_object_mut()
+        {
+            for list in orders.values_mut() {
+                map_string_array(list, |id| {
+                    if is_retired_list_widget(id) {
+                        Vec::new()
+                    } else {
+                        vec![id.to_owned()]
+                    }
+                });
+            }
+        }
         for profile in &mut self.profiles {
             strip_retired_lists(
                 &mut profile.enabled_widgets,

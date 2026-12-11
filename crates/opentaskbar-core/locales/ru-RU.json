@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "Приватность микрофона",
     "PrivacyGuardCamSettings": "Приватность камеры",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Требуется вход",
+    "EmailGoToSettingsShort": "Настройки →",
+    "EmailNotSignedIn": "Вход не выполнен",
+    "EmailNotConnectedTitle": "Аккаунт не подключён",
+    "EmailSetupDescription": "Войдите в аккаунт в Настройках, чтобы видеть письма.",
+    "EmailGoToSettings": "Открыть Настройки →",
+    "EmailInboxFolder": "Входящие",
+    "TodoRemainingCount": "Осталось {0}",
+    "TodoAddEnter": "Добавить ↵",
+    "ScreenshotModeRegion": "Область",
+    "ScreenshotModeWindow": "Окно",
+    "ScreenshotModeFullscreen": "Весь экран",
+    "ScreenshotCopy": "Копировать",
+    "ScreenshotFolder": "Папка"
   },
   "common": {
     "SearchButtonColor": "Цвет значка поиска",

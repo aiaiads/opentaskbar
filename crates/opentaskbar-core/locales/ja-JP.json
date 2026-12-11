@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "マイクのプライバシー",
     "PrivacyGuardCamSettings": "カメラのプライバシー",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "サインインが必要",
+    "EmailGoToSettingsShort": "設定 →",
+    "EmailNotSignedIn": "未サインイン",
+    "EmailNotConnectedTitle": "アカウント未接続",
+    "EmailSetupDescription": "メールを表示するには設定からサインインしてください。",
+    "EmailGoToSettings": "設定へ →",
+    "EmailInboxFolder": "受信トレイ",
+    "TodoRemainingCount": "残り {0}",
+    "TodoAddEnter": "追加 ↵",
+    "ScreenshotModeRegion": "範囲",
+    "ScreenshotModeWindow": "ウィンドウ",
+    "ScreenshotModeFullscreen": "全画面",
+    "ScreenshotCopy": "コピー",
+    "ScreenshotFolder": "フォルダー"
   },
   "common": {
     "SearchButtonColor": "検索アイコンの色",

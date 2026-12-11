@@ -2106,14 +2106,122 @@ impl SettingsView {
                         .child(circle("\u{E70E}".to_owned(), false, false)),
                 )
             }
-            WidgetChipSpec::Keyboard { code } => chip(
+            WidgetChipSpec::Keyboard { code, display_name } => chip(
                 div()
                     .w_full()
                     .h_full()
+                    .px(px(8.0))
+                    .gap(px(6.0))
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .child(txt_w(12.0, gpui::FontWeight::BOLD, fg, code)),
+                    .child(icon_glyph_owned("\u{E765}".to_owned(), 13.0, sub))
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(2.0))
+                            .rounded(px(8.0))
+                            .bg(rgba(if is_dark { 0xFFFFFF1A } else { 0x00000014 }))
+                            .child(txt_w(10.0, gpui::FontWeight::BOLD, fg, code)),
+                    )
+                    .when(!display_name.is_empty(), |el| {
+                        el.child(txt(11.0, sub, display_name))
+                    }),
+            ),
+            WidgetChipSpec::Email {
+                address,
+                unread_count,
+                signed_out,
+                sign_in_label,
+                settings_label,
+                ..
+            } => chip(
+                div()
+                    .w_full()
+                    .h_full()
+                    .px(px(10.0))
+                    .gap(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(icon_glyph_owned("\u{E715}".to_owned(), 13.0, t.accent))
+                            .child(txt(
+                                11.0,
+                                sub,
+                                if signed_out { sign_in_label } else { address },
+                            )),
+                    )
+                    .child(if signed_out {
+                        txt_w(11.0, gpui::FontWeight::SEMIBOLD, t.accent, settings_label)
+                    } else {
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded(px(9.0))
+                            .bg(rgba(t.accent))
+                            .child(txt_w(
+                                10.0,
+                                gpui::FontWeight::BOLD,
+                                0xFFFF_FFFF,
+                                unread_count.unwrap_or(0).to_string(),
+                            ))
+                    }),
+            ),
+            WidgetChipSpec::Todo {
+                active_task,
+                remaining_label,
+                ..
+            } => chip(
+                div()
+                    .w_full()
+                    .h_full()
+                    .px(px(10.0))
+                    .gap(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .child(icon_glyph_owned("\u{E73A}".to_owned(), 13.0, sub))
+                            .child(txt(11.0, fg, active_task)),
+                    )
+                    .child(
+                        div()
+                            .px(px(6.0))
+                            .py(px(1.0))
+                            .rounded(px(9.0))
+                            .bg(rgba(if is_dark { 0xFFFFFF18 } else { 0x00000012 }))
+                            .child(txt_w(
+                                10.0,
+                                gpui::FontWeight::SEMIBOLD,
+                                sub,
+                                remaining_label,
+                            )),
+                    ),
+            ),
+            WidgetChipSpec::FileDrop {
+                count_label,
+                types_summary,
+            } => chip(
+                div()
+                    .w_full()
+                    .h_full()
+                    .px(px(10.0))
+                    .gap(px(6.0))
+                    .flex()
+                    .items_center()
+                    .child(icon_glyph_owned("\u{E8B7}".to_owned(), 13.0, sub))
+                    .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, count_label))
+                    .when(!types_summary.is_empty(), |el| {
+                        el.child(txt(10.0, sub, types_summary))
+                    }),
             ),
             WidgetChipSpec::AiDual {
                 provider_id,
@@ -2472,25 +2580,23 @@ impl SettingsView {
                         .child(icon_node),
                 )
             }
-            WidgetChipSpec::Screenshot => {
-                let record = if is_dark {
-                    (0xef, 0x44, 0x44)
-                } else {
-                    (0xdc, 0x26, 0x26)
-                };
-                let button = |glyph: &str, rgb: crate::design::Rgb| {
+            WidgetChipSpec::Screenshot {
+                region_label,
+                window_label,
+                fullscreen_label,
+            } => {
+                let pill_bg = rgba(if is_dark { 0xFFFFFF12 } else { 0x0000000D });
+                let pill = |label: &str| {
                     div()
                         .flex_1()
-                        .h(px(26.0))
-                        .rounded(px(8.0))
+                        .h(px(24.0))
+                        .px(px(5.0))
+                        .rounded(px(12.0))
+                        .bg(pill_bg)
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(icon_glyph_owned(
-                            glyph.to_owned(),
-                            14.0,
-                            crate::design::gpui_rgba(rgb, 0xff),
-                        ))
+                        .child(txt(10.0, sub, label.to_owned()))
                 };
                 chip(
                     div()
@@ -2500,9 +2606,10 @@ impl SettingsView {
                         .gap(px(4.0))
                         .flex()
                         .items_center()
-                        .child(button("\u{E722}", pal.text_primary))
-                        .child(button("\u{EA3B}", record))
-                        .child(button("\u{E7A8}", pal.text_primary)),
+                        .child(icon_glyph_owned("\u{E7A8}".to_owned(), 13.0, sub))
+                        .child(pill(&region_label))
+                        .child(pill(&window_label))
+                        .child(pill(&fullscreen_label)),
                 )
             }
             WidgetChipSpec::Custom {

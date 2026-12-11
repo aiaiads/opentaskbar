@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "Приватність мікрофона",
     "PrivacyGuardCamSettings": "Приватність камери",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Потрібен вхід",
+    "EmailGoToSettingsShort": "Налаштування →",
+    "EmailNotSignedIn": "Вхід не виконано",
+    "EmailNotConnectedTitle": "Обліковий запис не підключено",
+    "EmailSetupDescription": "Увійдіть в Налаштуваннях, щоб переглядати листи.",
+    "EmailGoToSettings": "До Налаштувань →",
+    "EmailInboxFolder": "Вхідні",
+    "TodoRemainingCount": "Залишилося {0}",
+    "TodoAddEnter": "Додати ↵",
+    "ScreenshotModeRegion": "Область",
+    "ScreenshotModeWindow": "Вікно",
+    "ScreenshotModeFullscreen": "Весь екран",
+    "ScreenshotCopy": "Копіювати",
+    "ScreenshotFolder": "Тека"
   },
   "common": {
     "SearchButtonColor": "Колір значка пошуку",

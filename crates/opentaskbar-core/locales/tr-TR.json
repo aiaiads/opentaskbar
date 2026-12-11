@@ -1904,7 +1904,21 @@
     "PrivacyGuardMicSettings": "Mikrofon Gizliliği",
     "PrivacyGuardCamSettings": "Kamera Gizliliği",
     "WidgetKick": "Kick",
-    "WidgetTwitch": "Twitch"
+    "WidgetTwitch": "Twitch",
+    "EmailSignInRequired": "Giriş gerekli",
+    "EmailGoToSettingsShort": "Ayarlar →",
+    "EmailNotSignedIn": "Giriş yapılmadı",
+    "EmailNotConnectedTitle": "Hesap bağlı değil",
+    "EmailSetupDescription": "E-postalarını görmek için Ayarlar'dan hesabına giriş yap.",
+    "EmailGoToSettings": "Ayarlara Git →",
+    "EmailInboxFolder": "Gelen Kutusu",
+    "TodoRemainingCount": "{0} kalan",
+    "TodoAddEnter": "Ekle ↵",
+    "ScreenshotModeRegion": "Bölge",
+    "ScreenshotModeWindow": "Pencere",
+    "ScreenshotModeFullscreen": "Tam Ekran",
+    "ScreenshotCopy": "Kopyala",
+    "ScreenshotFolder": "Klasör"
   },
   "common": {
     "SearchButtonColor": "Arama simgesi rengi",
