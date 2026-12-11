@@ -2289,32 +2289,77 @@ impl WidgetRuntime {
     /// Requests a background top-process refresh at most once per interval / while one is
     /// running.
     pub(crate) fn sample_top_processes_async(&mut self, now: Instant) {
+        // The expanded island Stats card refreshes like an open flyout while it is shown.
+        let watched = self.stats_flyout_open()
+            || self
+                .stats_island_seen
+                .is_some_and(|seen| now.saturating_duration_since(seen) < Duration::from_secs(10));
         // TTL gate first: it is a pure read. Checking it after the `swap` leaked
         // `in_flight = true` on the early-return path and wedged the sweep forever.
-        if self.last_stats_top.is_some_and(|t| {
-            now.duration_since(t) < Self::stats_top_process_interval(self.stats_flyout_open())
-        }) || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
+        if self
+            .last_stats_top
+            .is_some_and(|t| now.duration_since(t) < Self::stats_top_process_interval(watched))
+            || self.stats_top_in_flight.swap(true, Ordering::AcqRel)
         {
             return;
         }
         self.last_stats_top = Some(now);
         let shared = Arc::clone(&self.stats_top);
+        let shared_cpu = Arc::clone(&self.stats_top_cpu);
+        let baseline = Arc::clone(&self.stats_cpu_baseline);
         let in_flight = Arc::clone(&self.stats_top_in_flight);
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-stats".to_owned())
             .spawn(move || {
-                let top = telemetry::sample_top_processes(5)
-                    .into_iter()
-                    .map(|proc| {
-                        let icon = proc
-                            .exe_path
-                            .as_deref()
-                            .and_then(crate::platform::icon_cache::process_flyout_icon);
-                        (proc.name, icon, proc.bytes)
-                    })
+                let sampled_at = Instant::now();
+                let mut processes = telemetry::sample_processes();
+                let icon = |process: &telemetry::TopProcess| {
+                    process
+                        .exe_path
+                        .as_deref()
+                        .and_then(crate::platform::icon_cache::process_flyout_icon)
+                };
+                let busiest = baseline.lock().map_or_else(
+                    |_| Vec::new(),
+                    |mut slot| {
+                        let ranked = slot.as_ref().map_or_else(Vec::new, |(at, previous)| {
+                            let elapsed = sampled_at.saturating_duration_since(*at);
+                            telemetry::rank_processes_by_cpu(
+                                previous,
+                                &processes,
+                                u64::try_from(elapsed.as_nanos() / 100).unwrap_or(u64::MAX),
+                                std::thread::available_parallelism()
+                                    .map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
+                                3,
+                            )
+                        });
+                        *slot = Some((
+                            sampled_at,
+                            processes
+                                .iter()
+                                .map(|p| (p.name.clone(), p.cpu_time))
+                                .collect(),
+                        ));
+                        ranked
+                            .into_iter()
+                            .map(|(index, percent)| {
+                                let process = &processes[index];
+                                (process.name.clone(), icon(process), percent)
+                            })
+                            .collect::<Vec<_>>()
+                    },
+                );
+                processes.sort_by_key(|p| std::cmp::Reverse(p.bytes));
+                let top = processes
+                    .iter()
+                    .take(5)
+                    .map(|process| (process.name.clone(), icon(process), process.bytes))
                     .collect();
                 if let Ok(mut guard) = shared.lock() {
                     *guard = top;
+                }
+                if let Ok(mut guard) = shared_cpu.lock() {
+                    *guard = busiest;
                 }
                 in_flight.store(false, Ordering::Release);
             })

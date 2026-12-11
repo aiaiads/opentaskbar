@@ -8,7 +8,7 @@
 #![allow(clippy::single_match_else)]
 use crate::dock::dcomp::{
     IslandClockDetail, IslandMediaDetail, IslandPrayerDetail, IslandWeatherDetail,
-    IslandWeatherForecastRow,
+    IslandWeatherForecastRow, SystemCardState,
 };
 use crate::dock::dynamic_island::*;
 use opentaskbar_core::settings::{
@@ -183,6 +183,9 @@ impl DynamicIslandWindow {
             hovered_btn: None,
             hovered_media_bar: false,
             media_scrub_ratio: None,
+            system_card: None,
+            slider_drag: None,
+            pressed_quick: None,
             pressed_btn: None,
             hovered_chip: None,
             hovered_widget_sub: None,
@@ -515,16 +518,16 @@ impl DynamicIslandWindow {
         match self.current_presentation() {
             Presentation::Full => {
                 if self.island.expanded {
-                    if self.notch_stats_expanded() {
+                    if let Some((_, _, card)) = self.active_system_card() {
                         let available = self.monitor.height() as f32 / self.dpi();
-                        NOTCH_STATS_EXPANDED_HEIGHT_DIPS.min(available.max(NOTCH_STATS_HEADER_DIPS))
-                    } else {
-                        match self.current_widget_id().map(registry::canonical_widget_id) {
-                            Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
-                            Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
-                            Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
-                            _ => policy::island_height_dips(true),
-                        }
+                        return (MEDIA_EXPANDED_HEADER_DIPS + card.expanded_height())
+                            .min(available.max(COMPACT_HEIGHT_DIPS));
+                    }
+                    match self.current_widget_id().map(registry::canonical_widget_id) {
+                        Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
+                        Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
+                        Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
+                        _ => policy::island_height_dips(true),
                     }
                 } else {
                     policy::island_height_dips(false)
@@ -611,6 +614,9 @@ impl DynamicIslandWindow {
         self.page_ids
             .iter()
             .map(|id| {
+                if let Some(pill) = rt.island_system_pill(id, &self.settings) {
+                    return sanitize_width(self.dcomp.system_pill_width(&pill));
+                }
                 let width = if self.compact_widget(id) {
                     let canonical = registry::canonical_widget_id(id);
                     if matches!(canonical, "clock" | "dayprogress") {
@@ -731,9 +737,7 @@ impl DynamicIslandWindow {
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
-        let header_h = if self.notch_stats_expanded() {
-            NOTCH_STATS_HEADER_DIPS
-        } else if self.unified_detail_expanded() {
+        let header_h = if self.unified_detail_expanded() {
             MEDIA_EXPANDED_HEADER_DIPS
         } else {
             COMPACT_HEIGHT_DIPS
@@ -757,18 +761,22 @@ impl DynamicIslandWindow {
         header
     }
 
-    pub(crate) fn notch_stats_expanded(&self) -> bool {
-        self.top_flush()
-            && self.island.expanded
-            && self
-                .current_widget_id()
-                .is_some_and(|id| registry::canonical_widget_id(id) == "stats")
+    /// Live System & Controls card of the expanded current widget.
+    pub(crate) fn active_system_card(
+        &self,
+    ) -> Option<&(
+        String,
+        widgets::IslandDetailSpec,
+        widgets::island_system::SystemCard,
+    )> {
+        let id = self.current_widget_id()?;
+        self.system_card
+            .as_ref()
+            .filter(|(card_id, _, _)| self.island.expanded && card_id == id)
     }
 
     pub(crate) fn header_height_dips(&self) -> f32 {
-        if self.notch_stats_expanded() {
-            NOTCH_STATS_HEADER_DIPS
-        } else if self.unified_detail_expanded() {
+        if self.unified_detail_expanded() {
             MEDIA_EXPANDED_HEADER_DIPS
         } else {
             COMPACT_HEIGHT_DIPS
@@ -941,7 +949,34 @@ impl DynamicIslandWindow {
             && (self.is_media_page_active()
                 || self.is_clock_page_active()
                 || self.is_weather_page_active()
-                || self.is_prayer_page_active())
+                || self.is_prayer_page_active()
+                || self.current_widget_id().is_some_and(|id| {
+                    widgets::island_system::is_system_widget(registry::canonical_widget_id(id))
+                }))
+    }
+
+    /// Rebuilds the expanded System & Controls card; resizes the window when its
+    /// content height changed.
+    pub(crate) fn refresh_system_card(&mut self) {
+        let before = self.island.expanded.then(|| self.height_dips());
+        let id = self
+            .current_widget_id()
+            .filter(|_| self.island.expanded)
+            .map(str::to_owned);
+        self.system_card = id.and_then(|id| {
+            let (spec, card) = self
+                .runtime
+                .get()
+                .island_system_detail(&id, &self.settings)?;
+            Some((id, spec, card))
+        });
+        if let Some(before) = before
+            && (self.height_dips() - before).abs() > 0.5
+        {
+            self.chrome_key.clear();
+            self.detail_key.clear();
+            self.position_window();
+        }
     }
 
     fn current_atmosphere_scene(&mut self) -> Option<AtmosphereScene> {
@@ -1253,6 +1288,7 @@ impl DynamicIslandWindow {
             // Hidden islands do zero rendering work; the keys stay stale until shown.
             return;
         }
+        self.refresh_system_card();
         let presentation = self.current_presentation();
         self.sync_presentation_nodes(presentation);
         // Keep the clip and page offsets in lockstep with the layout used for drawing.
@@ -1514,36 +1550,57 @@ impl DynamicIslandWindow {
                 }
                 if redraw || self.page_keys[idx].is_empty() {
                     let id = &self.page_ids[idx];
-                    let spec = self
-                        .runtime
-                        .get()
-                        .chip_spec(id, &self.settings, self.is_dark);
-                    // No hover or press background effect on island chips
-                    // (maintainer call): hover and press stay tracked in
-                    // pointer handling for cursor feedback and click/swipe
-                    // dispatch, but the chip surface always renders idle.
-                    let interaction = WidgetInteraction::Idle;
-                    spec.write_cache_key(&mut key);
                     let (w, h) = (r - l, b - t);
-                    let _ = write!(key, "|{w:.1}|{h:.1}|{dpi}|{}|{interaction:?}", self.is_dark);
-                    if key != self.page_keys[idx]
-                        && let Ok(surf) = self.dcomp.create_widget_chip_surface_with_chrome(
-                            &spec,
-                            w,
-                            h,
-                            dpi,
-                            self.is_dark,
-                            interaction,
-                            border_rgb,
-                            border_width,
-                            ChipChrome::Bare,
-                        )
-                    {
-                        if self.page_nodes[idx].try_set_content(Some(&surf)).is_err() {
-                            continue;
+                    if let Some(pill) = self.runtime.get().island_system_pill(id, &self.settings) {
+                        key.clear();
+                        let _ = write!(key, "{pill:?}|{w:.1}|{h:.1}|{dpi}|{}", self.is_dark);
+                        if key != self.page_keys[idx]
+                            && let Ok(surf) = self.dcomp.create_system_pill_surface(
+                                &pill,
+                                w,
+                                h,
+                                dpi,
+                                self.is_dark,
+                            )
+                        {
+                            if self.page_nodes[idx].try_set_content(Some(&surf)).is_err() {
+                                continue;
+                            }
+                            self.page_keys[idx].clone_from(&key);
+                            dirty = true;
                         }
-                        self.page_keys[idx].clone_from(&key);
-                        dirty = true;
+                    } else {
+                        let spec = self
+                            .runtime
+                            .get()
+                            .chip_spec(id, &self.settings, self.is_dark);
+                        // No hover or press background effect on island chips
+                        // (maintainer call): hover and press stay tracked in
+                        // pointer handling for cursor feedback and click/swipe
+                        // dispatch, but the chip surface always renders idle.
+                        let interaction = WidgetInteraction::Idle;
+                        spec.write_cache_key(&mut key);
+                        let _ =
+                            write!(key, "|{w:.1}|{h:.1}|{dpi}|{}|{interaction:?}", self.is_dark);
+                        if key != self.page_keys[idx]
+                            && let Ok(surf) = self.dcomp.create_widget_chip_surface_with_chrome(
+                                &spec,
+                                w,
+                                h,
+                                dpi,
+                                self.is_dark,
+                                interaction,
+                                border_rgb,
+                                border_width,
+                                ChipChrome::Bare,
+                            )
+                        {
+                            if self.page_nodes[idx].try_set_content(Some(&surf)).is_err() {
+                                continue;
+                            }
+                            self.page_keys[idx].clone_from(&key);
+                            dirty = true;
+                        }
                     }
                 }
                 if self.page_pos[idx] != pos {
@@ -1571,6 +1628,77 @@ impl DynamicIslandWindow {
         self.dcomp.commit_if_dirty();
     }
 
+    /// Expanded System & Controls card, cached by its content and interaction state.
+    fn render_system_details(
+        &mut self,
+        id: String,
+        spec: widgets::IslandDetailSpec,
+        card: &widgets::island_system::SystemCard,
+    ) -> bool {
+        let dpi = self.dpi();
+        let bottom_inset = if self.groups.len() > 1 {
+            DETAILS_BOTTOM_WITH_DOTS_DIPS
+        } else {
+            island_geo::DETAILS_PADDING_BOTTOM_DIPS
+        };
+        let layout = island_system_detail_layout(
+            card,
+            self.width_dips,
+            MEDIA_EXPANDED_HEADER_DIPS,
+            self.height_dips(),
+            bottom_inset,
+        );
+        let mut key = String::with_capacity(512);
+        let _ = write!(
+            key,
+            "system|{id}|{card:?}|{:?}|{layout:?}|{dpi}|{}|{:?}|{:?}",
+            spec.actions, self.is_dark, self.hovered_action, self.pressed_action,
+        );
+        let mut dirty = false;
+        if key != self.detail_key {
+            let state = SystemCardState {
+                hovered: self.hovered_action,
+                pressed: self.pressed_action,
+            };
+            match self.dcomp.create_island_system_surface(
+                card,
+                &spec,
+                &layout,
+                dpi,
+                self.is_dark,
+                &state,
+            ) {
+                Ok(surf) => {
+                    if self.details_node.try_set_content(Some(&surf)).is_err() {
+                        return false;
+                    }
+                    let (shift_x, fade) = self.detail_transition_effect(std::time::Instant::now());
+                    self.details_node.set_opacity(fade);
+                    self.details_node.set_transform(
+                        1.0,
+                        1.0,
+                        (layout.panel.0 * dpi).round() + shift_x,
+                        (layout.panel.1 * dpi).round(),
+                    );
+                    self.details_visible = true;
+                    self.detail_key = key;
+                }
+                Err(_) => {
+                    self.details_node.set_content(None);
+                    self.details_node.set_opacity(0.0);
+                    self.details_node.hide();
+                    self.details_visible = false;
+                    self.detail_key.clear();
+                }
+            }
+            dirty = true;
+        }
+        self.detail_page_id = Some(id);
+        self.detail_spec = Some(spec);
+        self.detail_layout = Some(layout);
+        dirty
+    }
+
     /// Expanded live detail card (rebuilt from `island_detail_spec` on every tick, cached
     /// by its content) or the "no widgets" hint.
     pub(crate) fn render_details(&mut self) -> bool {
@@ -1578,6 +1706,9 @@ impl DynamicIslandWindow {
             return false;
         }
         let dpi = self.dpi();
+        if let Some((id, spec, card)) = self.active_system_card().cloned() {
+            return self.render_system_details(id, spec, &card);
+        }
         if self.island.expanded
             && let Some(id) = self.current_widget_id().map(str::to_owned)
         {
@@ -1593,11 +1724,6 @@ impl DynamicIslandWindow {
             let is_clock = canonical_id == "clock";
             let is_prayer = canonical_id == "prayer";
             let is_weather = canonical_id == "weather";
-            let stats_detail = if self.notch_stats_expanded() {
-                spec.stats.as_ref()
-            } else {
-                None
-            };
             let media_detail = if is_media {
                 let snap = self.runtime.get().media_snapshot();
                 let has_media = !snap.title.is_empty();
@@ -1844,22 +1970,7 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
-            let layout = if let Some(stats) = stats_detail {
-                let process_count = match &stats.processes {
-                    widgets::IslandStatsProcesses::Ready(rows) => rows.len(),
-                    widgets::IslandStatsProcesses::Loading
-                    | widgets::IslandStatsProcesses::Empty
-                    | widgets::IslandStatsProcesses::Unavailable => 0,
-                };
-                island_notch_stats_detail_layout(
-                    self.width_dips,
-                    self.height_dips(),
-                    stats.metrics.len(),
-                    process_count,
-                    process_count == 0,
-                    self.detail_scroll_offset,
-                )
-            } else if is_media {
+            let layout = if is_media {
                 island_media_detail_layout(
                     self.width_dips,
                     MEDIA_EXPANDED_HEADER_DIPS,
@@ -1891,11 +2002,6 @@ impl DynamicIslandWindow {
                     spec.actions.len().min(3) + usize::from(open_full),
                 )
             };
-            if let Some(scroll_offset) =
-                layout.notch_stats.as_ref().map(|stats| stats.scroll_offset)
-            {
-                self.detail_scroll_offset = scroll_offset;
-            }
             let mut key = String::with_capacity(512);
             let _ = write!(
                 key,
@@ -1969,7 +2075,6 @@ impl DynamicIslandWindow {
                     prayer: prayer_detail.as_ref(),
                     clock: clock_detail.as_ref(),
                     weather: weather_detail.as_ref(),
-                    stats: stats_detail,
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {

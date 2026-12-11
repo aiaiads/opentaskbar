@@ -1355,7 +1355,6 @@ pub(super) fn island(widget: Widget, settings: &DockSettings) -> super::IslandDe
         } else {
             data.as_deref().and_then(subtitle).unwrap_or_default()
         },
-        stats: None,
         rows,
         actions: Vec::new(),
         has_full_flyout: true,

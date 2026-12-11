@@ -325,8 +325,7 @@ pub unsafe extern "system" fn island_wnd_proc(
                 .wheel_dedup
                 .accept(WheelSource::Window, delta, horizontal, Instant::now())
             {
-                let (x, y) = crate::dock::layout::unpack_cursor_point(lparam);
-                state.handle_wheel_at_screen_point(delta, horizontal, shift, x, y);
+                state.handle_wheel(delta, horizontal, shift);
             }
             0
         }
@@ -348,7 +347,7 @@ pub unsafe extern "system" fn island_wnd_proc(
                     .accept(WheelSource::Hook, delta, horizontal, Instant::now())
             {
                 let shift = unsafe { GetKeyState(i32::from(VK_SHIFT)) } < 0;
-                state.handle_wheel_at_screen_point(delta, horizontal, shift, x, y);
+                state.handle_wheel(delta, horizontal, shift);
             }
             0
         }

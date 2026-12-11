@@ -511,6 +511,18 @@ pub struct DynamicIslandWindow {
     /// Active drag-scrub preview ratio (`0.0..=1.0`) on the expanded Media timeline.
     /// Committed as a single coalesced seek on pointer release; discarded on capture cancel.
     pub(crate) media_scrub_ratio: Option<f32>,
+    /// Expanded System & Controls card of the current widget: `(widget id, spec, card)`,
+    /// rebuilt at the start of every render so the capsule height follows its content.
+    pub(crate) system_card: Option<(
+        String,
+        crate::widgets::IslandDetailSpec,
+        crate::widgets::island_system::SystemCard,
+    )>,
+    /// Slider dragged on an expanded card or the compact Quick Settings capsule, with its
+    /// track in island-local DIPs.
+    pub(crate) slider_drag: Option<(crate::widgets::island_system::SystemSlider, DipRect)>,
+    /// Compact Quick Settings control under the pressed pointer (action id).
+    pub(crate) pressed_quick: Option<&'static str>,
     pub(crate) pressed_btn: Option<IslandButton>,
     pub(crate) hovered_chip: Option<usize>,
     pub(crate) hovered_widget_sub: Option<u8>,

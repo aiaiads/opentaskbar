@@ -157,7 +157,6 @@ pub struct IslandDetailRender<'a> {
     pub prayer: Option<&'a IslandPrayerDetail>,
     pub clock: Option<&'a IslandClockDetail>,
     pub weather: Option<&'a IslandWeatherDetail>,
-    pub stats: Option<&'a crate::widgets::IslandStatsDetail>,
 }
 
 /// Keep the compact network unit column fixed, with room for the speed-test units.
