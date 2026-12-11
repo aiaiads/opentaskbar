@@ -986,7 +986,7 @@ impl DockState {
         let Some(wv) = self.widget_visuals.get(index) else {
             return false;
         };
-        let (id, width) = (wv.id, wv.width_dips);
+        let id = wv.id;
         let interaction = if self.pressed_widget == Some(id) {
             WidgetInteraction::Pressed(self.hovered_widget_sub)
         } else if self.hovered_widget == Some(id) {
@@ -1052,27 +1052,19 @@ impl DockState {
             self.widget_visuals[index].last_key = key;
             return true;
         }
-        let border_rgb = self
-            .settings
-            .widget_border_color
-            .as_deref()
-            .and_then(design::parse_hex_rgb);
-        let border_width = self.settings.widget_border_thickness.clamp(0.0, 8.0) as f32;
+        // Horizontal chips paint through the same `ChipPaint::repaint` the
+        // flyout/immediate paths use, which creates the surface and stores
+        // its key. (The collapsible-chip cleanup dropped this surface
+        // creation, leaving every horizontal dock chip with an empty node.)
+        let paint = self.chip_paint();
         let mut key = String::with_capacity(256);
-        spec.write_dock_surface_key(
-            &mut key,
-            (width, widget_h),
-            self.is_dark,
-            (border_rgb, border_width),
+        paint.repaint(
+            &self.dcomp,
+            &mut self.widget_visuals[index],
+            &spec,
             interaction,
-            chrome,
-        );
-        let _ = write!(key, "|fit={fit:.3}");
-        if key == self.widget_visuals[index].last_key {
-            return false;
-        }
-        self.widget_visuals[index].last_key = key;
-        true
+            &mut key,
+        )
     }
 
     /// Live chip width before any ShrinkPriority overflow compaction.
@@ -1627,16 +1619,18 @@ impl DockState {
         // generated materials and the DComp pill can never disagree.
         let effective_background =
             design::theme::background_for_opacity(dock_background, self.settings.dock_opacity);
+        // Opacity is general: Solid/TrueBlack draw the pill at the surface
+        // opacity instead of forcing it opaque (only `None` is frameless).
         let bg_alpha = match dock_background {
             SurfaceBackground::None => 0.0_f32,
-            SurfaceBackground::Solid => 1.0_f32,
+            SurfaceBackground::Solid => self.settings.dock_opacity.clamp(0.0, 1.0) as f32,
             SurfaceBackground::Glass | SurfaceBackground::Unknown if glass_host_active => 0.0_f32,
             SurfaceBackground::Glass | SurfaceBackground::Unknown => match effective_background {
                 SurfaceBackground::None => 0.0_f32,
                 SurfaceBackground::Solid => 1.0_f32,
                 _ => (self.settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32,
             },
-            SurfaceBackground::TrueBlack => 1.0_f32,
+            SurfaceBackground::TrueBlack => self.settings.dock_opacity.clamp(0.0, 1.0) as f32,
         };
         let bd_alpha = if dock_background == SurfaceBackground::None
             || true_black

@@ -2769,7 +2769,7 @@ impl DockState {
     }
 
     /// The dock-wide inputs of a chip repaint, read before a flyout borrows the runtime.
-    fn chip_paint(&self) -> ChipPaint {
+    pub(crate) fn chip_paint(&self) -> ChipPaint {
         ChipPaint {
             widget_h: self.size_profile().cell,
             fit: self.widget_fit_scale(),
@@ -2787,7 +2787,7 @@ impl DockState {
 }
 
 /// What repainting one dock chip needs besides its spec and interaction state.
-struct ChipPaint {
+pub(crate) struct ChipPaint {
     widget_h: f32,
     fit: f32,
     dpi: f32,
@@ -2799,7 +2799,7 @@ struct ChipPaint {
 
 impl ChipPaint {
     /// Repaints `wv` from `spec` when its surface key changed; true when it did.
-    fn repaint(
+    pub(crate) fn repaint(
         &self,
         engine: &DcompEngine,
         wv: &mut WidgetVisual,
