@@ -1231,13 +1231,14 @@ impl DockState {
         let true_black = settings.dock_background == SurfaceBackground::TrueBlack;
         let bg_alpha = match settings.dock_background {
             SurfaceBackground::None => 0.0_f32,
-            SurfaceBackground::Solid => 1.0_f32,
+            SurfaceBackground::Solid => settings.dock_opacity.clamp(0.0, 1.0) as f32,
             SurfaceBackground::Glass | SurfaceBackground::Unknown if glass_host_active => 0.0_f32,
             SurfaceBackground::Glass | SurfaceBackground::Unknown => {
                 (settings.dock_opacity.clamp(0.1, 1.0) * 0.88) as f32
             }
-            // OLED care: a fully opaque black capsule with no tint, rim or shadow.
-            SurfaceBackground::TrueBlack => 1.0_f32,
+            // OLED care: a black capsule with no tint, rim or shadow; its
+            // alpha follows the general surface opacity like Solid's.
+            SurfaceBackground::TrueBlack => settings.dock_opacity.clamp(0.0, 1.0) as f32,
         };
         let bd_alpha = if settings.dock_background == SurfaceBackground::None
             || true_black

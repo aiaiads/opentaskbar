@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Activez le dock pour cet écran ci-dessus pour modifier ce réglage.",
     "DisabledReasonSplitIslands": "Choisissez le style de dock « Îlots séparés » ci-dessus pour modifier ce réglage.",
     "DisabledReasonIconContainerNone": "Choisissez ci-dessus un style de conteneur d’icônes pour modifier ce réglage.",
-    "DisabledReasonOpacityGlassOnly": "Choisissez ci-dessus la surface en verre pour modifier cette opacité.",
+    "DisabledReasonOpacityNeedsSurface": "Choisissez ci-dessus un arrière-plan de surface pour modifier cette opacité.",
     "OpenRecycleBin": "Ouvrir la Corbeille",
     "AddStack": "Ajouter une pile de dossiers",
     "RemoveStack": "Supprimer la pile",

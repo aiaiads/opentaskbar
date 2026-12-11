@@ -680,8 +680,8 @@ impl SettingsView {
                 div().child(disabled_hint(
                     SharedString::from("hint-opacity-0"),
                     t,
-                    self.settings.dock_background != SurfaceBackground::Glass,
-                    loc::t("DisabledReasonOpacityGlassOnly"),
+                    self.settings.dock_background == SurfaceBackground::None,
+                    loc::t("DisabledReasonOpacityNeedsSurface"),
                     self.surface_opacity_row(
                         t,
                         cx,
@@ -707,8 +707,8 @@ impl SettingsView {
                 div().child(disabled_hint(
                     SharedString::from("hint-opacity-1"),
                     t,
-                    self.settings.menu_background != SurfaceBackground::Glass,
-                    loc::t("DisabledReasonOpacityGlassOnly"),
+                    self.settings.menu_background == SurfaceBackground::None,
+                    loc::t("DisabledReasonOpacityNeedsSurface"),
                     self.surface_opacity_row(
                         t,
                         cx,
@@ -731,8 +731,8 @@ impl SettingsView {
             disabled_hint(
                 SharedString::from("hint-opacity-2"),
                 t,
-                self.settings.widget_background != SurfaceBackground::Glass,
-                loc::t("DisabledReasonOpacityGlassOnly"),
+                self.settings.widget_background == SurfaceBackground::None,
+                loc::t("DisabledReasonOpacityNeedsSurface"),
                 self.surface_opacity_row(
                     t,
                     cx,
@@ -754,8 +754,8 @@ impl SettingsView {
             disabled_hint(
                 SharedString::from("hint-opacity-3"),
                 t,
-                self.settings.settings_background != SurfaceBackground::Glass,
-                loc::t("DisabledReasonOpacityGlassOnly"),
+                self.settings.settings_background == SurfaceBackground::None,
+                loc::t("DisabledReasonOpacityNeedsSurface"),
                 self.surface_opacity_row(
                     t,
                     cx,

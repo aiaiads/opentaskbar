@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Bunu değiştirmek için yukarıdan bu ekran için dock’u etkinleştirin.",
     "DisabledReasonSplitIslands": "Bunu değiştirmek için yukarıdan Ayrık Adalar dock stilini seçin.",
     "DisabledReasonIconContainerNone": "Bunu değiştirmek için yukarıdan bir simge kapsayıcısı stili seçin.",
-    "DisabledReasonOpacityGlassOnly": "Bu opaklığı değiştirmek için yukarıdan Cam yüzeyini seçin.",
+    "DisabledReasonOpacityNeedsSurface": "Bu opaklığı değiştirmek için yukarıdan bir yüzey arka planı seçin.",
     "OpenRecycleBin": "Geri Dönüşüm Kutusu’nu aç",
     "AddStack": "Klasör yığını ekle…",
     "RemoveStack": "Yığını dock’tan kaldır",

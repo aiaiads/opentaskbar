@@ -282,15 +282,19 @@ impl ThemeState {
             let source = self.brush("SettingsSidebarOverlay");
             sidebar = Some(match background {
                 SurfaceBackground::None | SurfaceBackground::TrueBlack => transparent(),
-                SurfaceBackground::Solid => source.with_alpha(255),
+                SurfaceBackground::Solid => source.with_alpha(scaled_alpha(style.opacity)),
                 SurfaceBackground::Glass | SurfaceBackground::Unknown => {
                     source.with_alpha(scaled_alpha(style.opacity))
                 }
             });
             content = Some(match background {
-                SurfaceBackground::Solid => self.brush("SettingsBackground").with_alpha(255),
+                SurfaceBackground::Solid => self
+                    .brush("SettingsBackground")
+                    .with_alpha(scaled_alpha(style.opacity)),
                 // TrueBlack must never pick up the themed (accent-tinted) content brush.
-                SurfaceBackground::TrueBlack => TokenValue::Solid(Rgba::new(0, 0, 0, 255)),
+                SurfaceBackground::TrueBlack => {
+                    TokenValue::Solid(Rgba::new(0, 0, 0, scaled_alpha(style.opacity)))
+                }
                 // SettingsFrame already paints behind the window: avoid double stacking.
                 _ => transparent(),
             });
@@ -319,10 +323,13 @@ impl ThemeState {
                 .cloned()
                 .unwrap_or_else(|| self.brush("WidgetCardPressed"))
         };
-        let scale = if background == SurfaceBackground::Glass {
-            style.opacity
-        } else {
+        let scale = if matches!(
+            background,
+            SurfaceBackground::None | SurfaceBackground::TrueBlack
+        ) {
             1.0
+        } else {
+            style.opacity
         };
 
         SurfaceMaterials {
@@ -404,11 +411,17 @@ pub fn background_for_opacity(requested: SurfaceBackground, opacity: f64) -> Sur
 }
 
 fn apply_fill(source: TokenValue, style: SurfaceStyle) -> TokenValue {
+    // Opacity is a general surface setting: every material except `None`
+    // honours it (Solid/TrueBlack simply skip the glass host, they do not
+    // force an opaque fill). At opacity 1.0 this is exactly the old opaque
+    // behaviour.
     match style.background {
         SurfaceBackground::None => transparent(),
-        // Opaque black only: no accent tint, no themed source colour.
-        SurfaceBackground::TrueBlack => TokenValue::Solid(Rgba::new(0, 0, 0, 255)),
-        SurfaceBackground::Solid => source.with_alpha(255),
+        // Black only: no accent tint, no themed source colour.
+        SurfaceBackground::TrueBlack => {
+            TokenValue::Solid(Rgba::new(0, 0, 0, scaled_alpha(style.opacity)))
+        }
+        SurfaceBackground::Solid => source.with_alpha(scaled_alpha(style.opacity)),
         SurfaceBackground::Glass | SurfaceBackground::Unknown => {
             source.with_alpha(scaled_alpha(style.opacity))
         }

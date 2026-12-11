@@ -54,7 +54,7 @@ impl SettingsView {
             disabled_hint(
                 SharedString::from("hint-island-26"),
                 t,
-                di_disabled || self.settings.dynamic_island_background != SurfaceBackground::Glass,
+                di_disabled || self.settings.dynamic_island_background == SurfaceBackground::None,
                 DisabledReasons::from_iter(
                     [
                         di_disabled.then(|| {
@@ -63,8 +63,8 @@ impl SettingsView {
                                 &[&loc::t("DynamicIslandEnable")],
                             )
                         }),
-                        (self.settings.dynamic_island_background != SurfaceBackground::Glass)
-                            .then(|| loc::t("DisabledReasonOpacityGlassOnly")),
+                        (self.settings.dynamic_island_background == SurfaceBackground::None)
+                            .then(|| loc::t("DisabledReasonOpacityNeedsSurface")),
                     ]
                     .into_iter()
                     .flatten(),

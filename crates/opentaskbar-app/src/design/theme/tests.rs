@@ -21,9 +21,10 @@ fn dock_material_token_helpers_distinguish_defaults_from_overrides() {
 
 #[test]
 fn glass_solid_none_alpha_behaviour() {
+    // Opacity is general: Solid honours it like Glass (255 at opacity 1.0).
     for (mode, expected_a) in [
         (SurfaceBackground::Glass, scaled_alpha(0.5)),
-        (SurfaceBackground::Solid, 255),
+        (SurfaceBackground::Solid, scaled_alpha(0.5)),
         (SurfaceBackground::None, 0),
     ] {
         let fill = apply_fill(
@@ -43,12 +44,21 @@ fn glass_solid_none_alpha_behaviour() {
 #[test]
 fn true_black_is_opaque_black_without_stroke_sheen_or_shadow() {
     let state = ThemeState::default();
-    let style = SurfaceStyle::new(SurfaceBackground::TrueBlack, 0.9, 3.0, None);
+    let style = SurfaceStyle::new(SurfaceBackground::TrueBlack, 1.0, 3.0, None);
     let m = state.build_with_style(SurfaceKind::Dock, style);
     assert_eq!(
         m.fill,
         TokenValue::Solid(Rgba::new(0, 0, 0, 255)),
         "TrueBlack must not inherit the accent-tinted dock material"
+    );
+    // General opacity also applies to TrueBlack: black at the surface alpha.
+    let translucent = state.build_with_style(
+        SurfaceKind::Dock,
+        SurfaceStyle::new(SurfaceBackground::TrueBlack, 0.5, 3.0, None),
+    );
+    assert_eq!(
+        translucent.fill,
+        TokenValue::Solid(Rgba::new(0, 0, 0, scaled_alpha(0.5)))
     );
     assert_eq!(m.stroke, transparent());
     assert_eq!(m.sheen, transparent());

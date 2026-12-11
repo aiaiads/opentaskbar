@@ -281,15 +281,27 @@ impl UiTheme {
         // opacity is None. Otherwise the host detaches while this theme keeps
         // painting a transparent canvas over the window background.
         let background = design::theme::background_for_opacity(background, opacity);
+        // General surface opacity: in Solid/TrueBlack the canvas (and its
+        // sidebar) carry the opacity alpha like the dock pill does; text and
+        // controls stay opaque. At opacity 1.0 nothing changes.
+        let scale_alpha = |argb: u32| -> u32 {
+            let alpha = (f64::from(argb & 0xff) * design::theme::clamp_opacity(opacity)).round();
+            (argb & !0xff) | (alpha as u32).min(0xff)
+        };
         match background {
             // Every surface/text/accent token follows the live palette.
-            SurfaceBackground::Solid => Self::new(is_dark),
+            SurfaceBackground::Solid => {
+                let mut t = Self::new(is_dark);
+                t.canvas_bg = scale_alpha(t.canvas_bg);
+                t.sidebar_bg = scale_alpha(t.sidebar_bg);
+                t
+            }
             // OLED care: the black canvas, sidebar and neutral text stay fixed; only the
             // accent family follows the themed palette (inherited from `new`).
             SurfaceBackground::TrueBlack => {
                 let mut t = Self::new(true);
-                t.canvas_bg = 0x0000_00ff;
-                t.sidebar_bg = 0x0000_00ff;
+                t.canvas_bg = scale_alpha(0x0000_00ff);
+                t.sidebar_bg = scale_alpha(0x0000_00ff);
                 t.surface = 0x0c0c_0eff;
                 t.surface_muted = 0x1414_18ff;
                 t.surface_hover = 0x1e1e_24ff;

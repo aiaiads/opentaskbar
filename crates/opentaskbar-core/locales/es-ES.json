@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Activa el dock para esta pantalla arriba para cambiar esto.",
     "DisabledReasonSplitIslands": "Elige el estilo de dock Islas separadas arriba para cambiar esto.",
     "DisabledReasonIconContainerNone": "Elige un estilo de contenedor de iconos arriba para cambiar esto.",
-    "DisabledReasonOpacityGlassOnly": "Elige arriba la superficie de cristal para cambiar esta opacidad.",
+    "DisabledReasonOpacityNeedsSurface": "Elige arriba un fondo de superficie para cambiar esta opacidad.",
     "OpenRecycleBin": "Abrir Papelera de reciclaje",
     "AddStack": "Añadir pila de carpetas",
     "RemoveStack": "Quitar pila",

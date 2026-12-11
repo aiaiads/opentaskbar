@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Włącz dok dla tego ekranu powyżej, aby to zmienić.",
     "DisabledReasonSplitIslands": "Wybierz powyżej styl doku Rozdzielone wyspy, aby to zmienić.",
     "DisabledReasonIconContainerNone": "Wybierz powyżej styl kontenera ikon, aby to zmienić.",
-    "DisabledReasonOpacityGlassOnly": "Wybierz powyżej szklaną powierzchnię, aby zmienić to krycie.",
+    "DisabledReasonOpacityNeedsSurface": "Wybierz powyżej tło powierzchni, aby zmienić to krycie.",
     "OpenRecycleBin": "Otwórz Kosz",
     "AddStack": "Dodaj folder do doku",
     "RemoveStack": "Usuń folder",

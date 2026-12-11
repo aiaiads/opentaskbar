@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Enable the dock for this display above to change this.",
     "DisabledReasonSplitIslands": "Choose the Split Islands dock style above to change this.",
     "DisabledReasonIconContainerNone": "Choose an icon container style above to change this.",
-    "DisabledReasonOpacityGlassOnly": "Choose the Glass surface above to change this opacity.",
+    "DisabledReasonOpacityNeedsSurface": "Choose a surface background above to change this opacity.",
     "OpenRecycleBin": "Open Recycle Bin",
     "AddStack": "Add folder stack…",
     "RemoveStack": "Remove stack from dock",

@@ -722,7 +722,11 @@ impl DcompEngine {
             };
             let fill_alpha = match r.background {
                 SurfaceBackground::None => 0.0,
-                SurfaceBackground::Solid | SurfaceBackground::TrueBlack => 1.0,
+                // General opacity: Solid/TrueBlack capsules honour the island
+                // opacity instead of forcing an opaque fill.
+                SurfaceBackground::Solid | SurfaceBackground::TrueBlack => {
+                    r.opacity.clamp(0.1, 1.0)
+                }
                 SurfaceBackground::Glass | SurfaceBackground::Unknown if r.glass_host_active => 0.0,
                 SurfaceBackground::Glass | SurfaceBackground::Unknown => r.opacity.clamp(0.1, 1.0),
             };

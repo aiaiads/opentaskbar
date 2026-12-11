@@ -364,6 +364,14 @@ fn settings_theme_glass_opacity_boundaries_follow_effective_background() {
     // Mid opacity stays on the transparent Glass canvas.
     let mid = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
     assert_eq!(mid.canvas_bg, 0x0000_0000);
+    // Opacity is general: Solid/TrueBlack canvases carry the surface alpha
+    // instead of forcing opaque (text tokens stay opaque).
+    let solid_half = UiTheme::for_settings_background(true, SurfaceBackground::Solid, 0.5);
+    assert_eq!(solid_half.canvas_bg & 0xff, 0x80);
+    assert_eq!(solid_half.sidebar_bg & 0xff, 0x80);
+    let black_half = UiTheme::for_settings_background(true, SurfaceBackground::TrueBlack, 0.5);
+    assert_eq!(black_half.canvas_bg, 0x0000_0080);
+    assert_eq!(black_half.text_primary & 0xff, 0xff);
 }
 
 #[test]

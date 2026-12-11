@@ -1942,7 +1942,7 @@
     "DisabledReasonDockHidden": "Ative o dock para esta tela acima para alterar isto.",
     "DisabledReasonSplitIslands": "Escolha o estilo de dock Ilhas separadas acima para alterar isto.",
     "DisabledReasonIconContainerNone": "Escolha um estilo de contêiner de ícones acima para alterar isto.",
-    "DisabledReasonOpacityGlassOnly": "Escolha a superfície de vidro acima para alterar esta opacidade.",
+    "DisabledReasonOpacityNeedsSurface": "Escolha um fundo de superfície acima para alterar esta opacidade.",
     "OpenRecycleBin": "Abrir Lixeira",
     "AddStack": "Adicionar pilha de pastas",
     "RemoveStack": "Remover pilha",
