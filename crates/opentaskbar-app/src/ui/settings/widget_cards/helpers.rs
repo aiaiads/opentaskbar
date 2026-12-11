@@ -743,7 +743,7 @@ mod widget_card_icon_tests {
                 logo.width,
                 logo.height
             );
-            assert_ne!(logo.ops.len(), 0, "provider `{id}` has no draw ops");
+            assert!(!logo.ops.is_empty(), "provider `{id}` has no draw ops");
         }
         assert_eq!(
             paths.len(),

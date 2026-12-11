@@ -1366,7 +1366,7 @@ mod search_tests {
                 .poll_for_track(true, "Advertisement", "", Some(30))
                 .is_none()
         );
-        assert_eq!(cache.negative_misses.len(), 0);
+        assert!(cache.negative_misses.is_empty());
 
         // Bounded negative miss and transient backoff caches over 500 tracks.
         for i in 0..500 {

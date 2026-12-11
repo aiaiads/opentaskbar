@@ -148,7 +148,7 @@ fn picked_colors_journal_round_trips_through_disk() {
 
     // Missing file: empty list, no panic.
     let _ = std::fs::remove_file(&path);
-    assert_eq!(load_picked_colors_from(&path).len(), 0);
+    assert!(load_picked_colors_from(&path).is_empty());
 
     let colors = normalize_picked_colors(&[(0x38, 0xBD, 0xF8), (0xDC, 0x26, 0x26)]);
     save_picked_colors_to(&path, &colors);
@@ -157,6 +157,6 @@ fn picked_colors_journal_round_trips_through_disk() {
 
     // Corrupt file: silently empty, never a panic.
     let _ = std::fs::write(&path, "{not json");
-    assert_eq!(load_picked_colors_from(&path).len(), 0);
+    assert!(load_picked_colors_from(&path).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }

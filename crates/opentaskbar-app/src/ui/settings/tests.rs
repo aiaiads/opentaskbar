@@ -959,7 +959,7 @@ fn sizing_ranges_match_core_validation() {
             dock_icon_scale,
             ..Default::default()
         };
-        assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+        assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     }
     let outside = DockSettings {
         dock_scale: MIN_DOCK_SCALE - 0.01,

@@ -756,7 +756,7 @@ fn no_catalog_has_empty_values_or_lost_placeholders() {
     for tag in LANGS {
         for key in i18n::keys(DEFAULT_LANGUAGE) {
             let value = i18n::tr(tag, &key);
-            assert_ne!(value.trim().len(), 0, "{tag}/{key} is empty");
+            assert!(!value.trim().is_empty(), "{tag}/{key} is empty");
             assert_eq!(
                 placeholders(&value),
                 placeholders(&i18n::tr(DEFAULT_LANGUAGE, &key)),

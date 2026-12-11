@@ -3842,7 +3842,7 @@ fn monitor_bindings_survive_gdi_renumbering_and_disconnect() {
         &mut settings,
         &[main.clone(), secondary.clone()]
     ));
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     assert_eq!(settings.target_display.as_deref(), Some(main_id.as_str()));
     assert_eq!(
         settings.dynamic_island_placements["SystemStats"],
