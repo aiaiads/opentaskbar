@@ -456,6 +456,9 @@ const GLYPH_MAX_COVERAGE: f64 = 0.85;
 /// 1.00 at 0.47 coverage) put essentially all of theirs there; the 20%
 /// slack absorbs anti-aliased edges and resampling noise.
 const GLYPH_MIN_DOMINANT_SHARE: f64 = 0.80;
+/// A small amount of opposite-tone noise is acceptable, but intentional
+/// light-on-dark or dark-on-light artwork already has its own contrast.
+const GLYPH_MAX_OPPOSITE_SHARE: f64 = 0.02;
 /// Relative-luminance floor for the white cluster.
 const GLYPH_WHITE_LUMINANCE: f64 = 0.85;
 /// Relative-luminance ceiling for the black cluster.
@@ -517,9 +520,9 @@ pub fn icon_glyph_tone(pixels: &[u8], width: u32, height: u32) -> GlyphTone {
     }
     let white_share = white_sum / alpha_sum;
     let black_share = black_sum / alpha_sum;
-    if white_share >= GLYPH_MIN_DOMINANT_SHARE && white_share >= black_share {
+    if white_share >= GLYPH_MIN_DOMINANT_SHARE && black_share <= GLYPH_MAX_OPPOSITE_SHARE {
         GlyphTone::Light
-    } else if black_share >= GLYPH_MIN_DOMINANT_SHARE {
+    } else if black_share >= GLYPH_MIN_DOMINANT_SHARE && white_share <= GLYPH_MAX_OPPOSITE_SHARE {
         GlyphTone::Dark
     } else {
         GlyphTone::None

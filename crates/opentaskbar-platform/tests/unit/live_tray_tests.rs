@@ -205,12 +205,16 @@ fn registration_version_is_preserved_on_modify_and_reset_on_add() {
         .unwrap();
         store.apply(event, 1234, "example.exe".into());
     };
+    // An icon registered before the observer may send a modification first.
+    apply(&mut store, NIM_MODIFY, None);
+    assert_eq!(store.visible_icons()[0].version, None);
     apply(&mut store, NIM_ADD, None);
+    assert_eq!(store.visible_icons()[0].version, Some(0));
     apply(&mut store, NIM_SETVERSION, Some(NOTIFYICON_VERSION_4));
     apply(&mut store, NIM_MODIFY, None);
-    assert_eq!(store.visible_icons()[0].version, NOTIFYICON_VERSION_4);
+    assert_eq!(store.visible_icons()[0].version, Some(NOTIFYICON_VERSION_4));
     apply(&mut store, NIM_ADD, None);
-    assert_eq!(store.visible_icons()[0].version, 0);
+    assert_eq!(store.visible_icons()[0].version, Some(0));
 }
 
 #[test]
@@ -286,7 +290,7 @@ fn live_windows_tray_discovery_diagnostic() {
     println!("=== LIVE TRAY SNAPSHOT ({} icons) ===", icons.len());
     for icon in &icons {
         println!(
-            "  pid={} hwnd=0x{:x} uid={} ver={} cb=0x{:x} guid={:?} tip={:?} exe={}",
+            "  pid={} hwnd=0x{:x} uid={} ver={:?} cb=0x{:x} guid={:?} tip={:?} exe={}",
             icon.pid,
             icon.hwnd,
             icon.uid,
