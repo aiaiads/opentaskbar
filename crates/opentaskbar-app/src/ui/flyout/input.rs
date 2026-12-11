@@ -410,7 +410,7 @@ impl FlyoutState<'_> {
 
     pub(crate) fn dispatch_live(&mut self, event: LiveEvent) -> bool {
         if matches!(event, LiveEvent::Update) {
-            // Row ids are positional; a refresh may remap an awaiting click.
+            // Row ids are positional; a refresh may remap the last clicked row.
             self.cancel_tray_click();
         }
         let is_tick = matches!(event, LiveEvent::Update);
@@ -419,6 +419,9 @@ impl FlyoutState<'_> {
         } else {
             return false;
         };
+        if matches!(outcome, LiveOutcome::KeepOpen) {
+            return true;
+        }
         // A tick rebuilds `live_spec("clock")` with the current month; resolving
         // the outcome preserves the month the user navigated to.
         let animate_close = !matches!(outcome, LiveOutcome::CloseImmediately);
@@ -739,55 +742,19 @@ impl FlyoutState<'_> {
     }
 
     fn cancel_tray_click(&mut self) {
-        self.pending_tray_click = None;
-        self.double_tray_click = None;
-        // SAFETY: cancels only this flyout's dedicated click timer.
-        unsafe { KillTimer(self.hwnd, TIMER_TRAY_CLICK) };
+        self.tray_click = TrayClickState::default();
     }
 
     fn handle_tray_mouse_up(&mut self, x: i32, y: i32) -> bool {
         if self.closing || self.tag != "tray" {
             return false;
         }
-        let Some(id) = self.tray_primary_hit(x, y) else {
-            self.cancel_tray_click();
+        let hit = self.tray_primary_hit(x, y);
+        let Some(event) = self.tray_click.release(hit) else {
             return false;
         };
-        let double_click = self.double_tray_click == Some(id);
-        self.cancel_tray_click();
-        if double_click {
-            self.dispatch_live(LiveEvent::DoubleClick(id));
-            return true;
-        }
-        // SAFETY: reads the system mouse preference.
-        let interval =
-            unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
-        self.pending_tray_click = Some((
-            id,
-            Instant::now() + Duration::from_millis(u64::from(interval)),
-        ));
-        // SAFETY: the timer belongs to the flyout's own window and uses the
-        // user's Windows double-click interval.
-        if unsafe { SetTimer(self.hwnd, TIMER_TRAY_CLICK, interval, None) } == 0 {
-            self.pending_tray_click = None;
-            self.dispatch_live(LiveEvent::Click(id));
-        }
+        self.dispatch_live(event);
         true
-    }
-
-    fn dispatch_pending_tray_click(&mut self) {
-        let Some((id, deadline)) = self.pending_tray_click else {
-            return;
-        };
-        if Instant::now() < deadline {
-            return;
-        }
-        self.pending_tray_click = None;
-        // SAFETY: this is a one-shot timer on our own window.
-        unsafe { KillTimer(self.hwnd, TIMER_TRAY_CLICK) };
-        if !self.closing {
-            self.dispatch_live(LiveEvent::Click(id));
-        }
     }
 
     // -----------------------------------------------------------------------
@@ -1326,21 +1293,12 @@ pub unsafe extern "system" fn flyout_wnd_proc(
             }
             0
         }
-        WM_TIMER if wparam == TIMER_TRAY_CLICK => {
-            state.dispatch_pending_tray_click();
-            0
-        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let x = (lparam as u32 & 0xffff) as i16 as i32;
             let y = ((lparam as u32 >> 16) & 0xffff) as i16 as i32;
-            if msg == WM_LBUTTONDBLCLK
-                && let Some((id, _)) = state.pending_tray_click
-                && state.tray_primary_hit(x, y) == Some(id)
-            {
-                state.cancel_tray_click();
-                state.double_tray_click = Some(id);
-            } else if state.tag == "tray" {
-                state.cancel_tray_click();
+            if state.tag == "tray" {
+                let hit = state.tray_primary_hit(x, y);
+                state.tray_click.press(hit, msg == WM_LBUTTONDBLCLK);
             }
             state.handle_lbutton_down(x, y);
             0

@@ -15,7 +15,6 @@ pub const TIMER_LIVE: usize = 3;
 /// Deferred focus-loss close: gives a Win+Shift+S / Snipping Tool overlay time
 /// to become the foreground window so the flyout stays visible in the capture.
 pub const TIMER_BLUR_CLOSE: usize = 4;
-pub const TIMER_TRAY_CLICK: usize = 5;
 /// One second matches the clock's second hand, the stopwatch/countdown display,
 /// stats sampling and the network speed-test progress (no sub-second repaint).
 pub const LIVE_TICK_MS: u32 = 1000;
@@ -415,6 +414,35 @@ pub enum FlyoutAction {
     Secondary(u32),
 }
 
+/// Row identity across a native mouse click sequence. Windows owns the time
+/// and distance thresholds, so the first release can be delivered immediately.
+#[derive(Default)]
+pub(crate) struct TrayClickState {
+    last_released: Option<u32>,
+    double_pressed: Option<u32>,
+}
+
+impl TrayClickState {
+    pub(crate) fn press(&mut self, hit: Option<u32>, double_click: bool) {
+        self.double_pressed = self
+            .last_released
+            .take()
+            .filter(|&id| double_click && hit == Some(id));
+    }
+
+    pub(crate) fn release(&mut self, hit: Option<u32>) -> Option<LiveEvent> {
+        let double_pressed = self.double_pressed.take();
+        self.last_released = None;
+        let id = hit?;
+        if double_pressed == Some(id) {
+            Some(LiveEvent::DoubleClick(id))
+        } else {
+            self.last_released = Some(id);
+            Some(LiveEvent::Click(id))
+        }
+    }
+}
+
 /// Interactive event dispatched to live flyouts (`show_flyout_live`).
 ///
 /// Not `Copy`: `TextCommit` owns the committed text (C2 contract with WS-C widgets).
@@ -484,8 +512,9 @@ pub enum LiveEvent {
     },
 }
 
-/// Result of handling a `LiveEvent`: either replace the flyout spec in place or close cleanly.
+/// Result of handling a `LiveEvent`: keep, update, or close the flyout.
 pub enum LiveOutcome {
+    KeepOpen,
     Update(FlyoutSpec),
     Close,
     CloseImmediately,
@@ -501,6 +530,7 @@ pub fn resolve_live_outcome(
     is_tick: bool,
 ) -> Option<FlyoutSpec> {
     match outcome {
+        LiveOutcome::KeepOpen => Some(current.clone()),
         LiveOutcome::Update(mut spec) => {
             if is_tick {
                 preserve_calendar_navigation(current, &mut spec);
