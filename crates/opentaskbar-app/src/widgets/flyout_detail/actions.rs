@@ -2261,6 +2261,7 @@ impl WidgetRuntime {
                             settings.crypto_refresh_minutes(),
                             settings.crypto_period_hours(),
                             true,
+                            crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
                         );
                         LiveOutcome::Update(Self::crypto_spec(
                             &crypto_flyout_display_from_shared(&cache, settings),
@@ -2298,6 +2299,7 @@ impl WidgetRuntime {
                             settings.stock_market_refresh_minutes(),
                             period,
                             true,
+                            crate::widgets::stock_market::island_stock_list_enabled(settings),
                         );
                         LiveOutcome::Update(Self::stock_market_spec(
                             &stock_market_flyout_display_from_shared(&cache, settings),
@@ -2313,6 +2315,7 @@ impl WidgetRuntime {
                             settings.stock_market_refresh_minutes(),
                             period,
                             true,
+                            crate::widgets::stock_market::island_stock_list_enabled(settings),
                         );
                         LiveOutcome::Update(Self::stock_market_spec(
                             &stock_market_flyout_display_from_shared(&cache, settings),

@@ -220,6 +220,50 @@ pub fn twitch_primary_label(
 }
 
 impl WidgetRuntime {
+    fn crypto_chip(&self, settings: &DockSettings, daily: bool) -> WidgetChipSpec {
+        let mut display = crypto_display_from_shared(&self.crypto, settings);
+        if daily {
+            display.change = display
+                .watchlist
+                .iter()
+                .find(|asset| asset.symbol == display.symbol)
+                .and_then(|asset| asset.day_change.clone());
+            display.change_positive = display
+                .change
+                .as_deref()
+                .is_some_and(|change| change.starts_with('+'));
+        }
+        let icon = crate::design::brand_paths::crypto_brand_path(&display.symbol)
+            .or_else(|| crate::design::icons::lucide("IconZap"))
+            .map_or(WidgetIcon::Glyph(0xE945), |path| {
+                WidgetIcon::PathData(path.to_owned())
+            });
+        WidgetChipSpec::Crypto {
+            icon,
+            symbol: display.symbol,
+            pair: display.pair,
+            price: display.price,
+            change: display.change,
+            period: display.period_label,
+            change_positive: display.change_positive,
+            stale: display.stale,
+            status: loc::t(display.status_key),
+        }
+    }
+
+    pub(crate) fn island_chip_spec(
+        &self,
+        id: &str,
+        settings: &DockSettings,
+        is_dark: bool,
+    ) -> WidgetChipSpec {
+        match canonical_widget_id(id) {
+            "crypto" => self.crypto_chip(settings, true),
+            "markets" => self.chip_spec("stockmarket", settings, is_dark),
+            _ => self.chip_spec(id, settings, is_dark),
+        }
+    }
+
     /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
         let pal = design::active_palette(is_dark);
@@ -554,25 +598,7 @@ impl WidgetRuntime {
                     status: loc::t(display.status_key),
                 }
             }
-            "crypto" => {
-                let display = crypto_display_from_shared(&self.crypto, settings);
-                let icon = crate::design::brand_paths::crypto_brand_path(&display.symbol)
-                    .or_else(|| crate::design::icons::lucide("IconZap"))
-                    .map_or(WidgetIcon::Glyph(0xE945), |path| {
-                        WidgetIcon::PathData(path.to_owned())
-                    });
-                WidgetChipSpec::Crypto {
-                    icon,
-                    symbol: display.symbol,
-                    pair: display.pair,
-                    price: display.price,
-                    change: display.change,
-                    period: display.period_label,
-                    change_positive: display.change_positive,
-                    stale: display.stale,
-                    status: loc::t(display.status_key),
-                }
-            }
+            "crypto" => self.crypto_chip(settings, false),
             "stockmarket" => {
                 let display = stock_market_display_from_shared(&self.stock_market, settings);
                 let icon = crate::design::brand_paths::stock_brand_path(&display.symbol)
@@ -2322,6 +2348,7 @@ impl WidgetRuntime {
                     settings.crypto_refresh_minutes(),
                     settings.crypto_period_hours(),
                     true,
+                    crate::widgets::island_quotes::island_quote_enabled(settings, "crypto"),
                 );
                 true
             }
@@ -2342,6 +2369,7 @@ impl WidgetRuntime {
                     settings.stock_market_refresh_minutes(),
                     period,
                     true,
+                    crate::widgets::stock_market::island_stock_list_enabled(settings),
                 );
                 true
             }

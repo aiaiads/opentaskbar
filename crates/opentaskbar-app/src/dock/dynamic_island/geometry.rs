@@ -766,6 +766,7 @@ pub struct IslandDetailLayout {
     pub media: Option<IslandMediaLayout>,
     pub clock: Option<IslandClockLayout>,
     pub weather: Option<IslandWeatherLayout>,
+    pub quote_viewport: Option<(DipRect, f32)>,
     pub notch_stats: Option<IslandNotchStatsLayout>,
 }
 
@@ -934,8 +935,60 @@ pub fn island_detail_layout_with_bottom_inset(
         media: None,
         clock: None,
         weather: None,
+        quote_viewport: None,
         notch_stats: None,
     }
+}
+
+/// A fixed header and action bar frame the scrolling quote rows.
+pub fn island_quote_layout(
+    width: f32,
+    height: f32,
+    bottom_inset: f32,
+    count: usize,
+    buttons: usize,
+    offset: f32,
+) -> IslandDetailLayout {
+    let mut layout = island_detail_layout_with_bottom_inset(
+        width,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        height,
+        bottom_inset,
+        0,
+        buttons,
+    );
+    let (left, top, right, bottom) = layout.panel;
+    let x = left + 16.0;
+    let end = right - 16.0;
+    let mid = (x + end) * 0.5;
+    layout.title = (x, top + 8.0, mid, top + 32.0);
+    layout.subtitle = (mid, top + 8.0, end, top + 32.0);
+    // Currency places its editable amount and base together above the full-flyout action.
+    if buttons == 3 {
+        let last = layout.buttons[2];
+        let y = last.1 - 40.0;
+        let span = end - x;
+        layout.buttons[0] = (x, y, x + span * 0.24, y + 32.0);
+        layout.buttons[1] = (x + span * 0.24 + 8.0, y, x + span * 0.48, y + 32.0);
+        layout.buttons[2] = (x, last.1, end, last.3);
+    }
+    let top = top + 40.0;
+    let bottom = layout
+        .buttons
+        .first()
+        .map_or(bottom - 8.0, |button| button.1 - 8.0)
+        .max(top);
+    let row_height = 48.0;
+    let max_scroll = (count as f32 * row_height - (bottom - top)).max(0.0);
+    let offset = island_detail_scroll_offset(offset, max_scroll, 0.0);
+    layout.rows = (0..count)
+        .map(|index| {
+            let y = top + index as f32 * row_height - offset;
+            (x, y, end, y + row_height)
+        })
+        .collect();
+    layout.quote_viewport = Some(((x, top, end, bottom), max_scroll));
+    layout
 }
 
 /// Computes a clamped vertical offset for a scrollable detail body.
@@ -1116,6 +1169,7 @@ pub fn island_notch_stats_detail_layout(
         media: None,
         clock: None,
         weather: None,
+        quote_viewport: None,
         notch_stats: Some(notch_stats),
     }
 }
@@ -1223,6 +1277,7 @@ pub fn island_media_detail_layout(
         }),
         clock: None,
         weather: None,
+        quote_viewport: None,
         notch_stats: None,
     }
 }
@@ -1345,6 +1400,7 @@ pub fn island_clock_detail_layout(
             cal_grid,
         }),
         weather: None,
+        quote_viewport: None,
         notch_stats: None,
     }
 }
@@ -1465,6 +1521,7 @@ pub fn island_weather_detail_layout(
             forecast_sep_y,
             forecast_rows,
         }),
+        quote_viewport: None,
         notch_stats: None,
     }
 }

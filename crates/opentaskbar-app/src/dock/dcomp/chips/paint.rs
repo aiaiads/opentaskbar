@@ -23,6 +23,67 @@ use windows::Win32::Graphics::Direct2D::{
 const VERTICAL_WIDGET_ICON_CENTER_X_OFFSET_DIPS: f32 = -1.0;
 const VERTICAL_WIDGET_ICON_CENTER_Y_DIPS: f32 = 16.0;
 
+struct IslandQuotePill<'a> {
+    ticker: &'a str,
+    value: &'a str,
+    delta: Option<&'a str>,
+    icon: Option<&'a WidgetIcon>,
+    color: Option<Rgb>,
+    stale: bool,
+}
+
+fn quote_pill(spec: &WidgetChipSpec) -> Option<IslandQuotePill<'_>> {
+    use design::brand_paths::{crypto_brand_color, stock_brand_color};
+    match spec {
+        WidgetChipSpec::Crypto {
+            icon,
+            symbol,
+            price,
+            change,
+            stale,
+            status,
+            ..
+        }
+        | WidgetChipSpec::StockMarket {
+            icon,
+            symbol,
+            price,
+            change,
+            stale,
+            status,
+            ..
+        } => Some(IslandQuotePill {
+            ticker: symbol,
+            value: price.as_deref().unwrap_or(status),
+            delta: change.as_deref(),
+            icon: Some(icon),
+            color: if matches!(spec, WidgetChipSpec::Crypto { .. }) {
+                crypto_brand_color(symbol)
+            } else if symbol == "AAPL" {
+                None
+            } else {
+                stock_brand_color(symbol)
+            },
+            stale: *stale,
+        }),
+        WidgetChipSpec::Currency {
+            pair,
+            rate,
+            stale,
+            status,
+            ..
+        } => Some(IslandQuotePill {
+            ticker: pair,
+            value: rate.as_deref().unwrap_or(status),
+            delta: None,
+            icon: None,
+            color: None,
+            stale: *stale,
+        }),
+        _ => None,
+    }
+}
+
 fn vertical_primary_font_size(id: &str) -> f32 {
     if id == "crypto" { 9.0 } else { 12.0 }
 }
@@ -528,6 +589,16 @@ impl DcompEngine {
                 .ok()?;
             Some(self.measure_chip_text(text, &fmt, 38.0))
         };
+        if let Some(pill) = quote_pill(spec) {
+            let delta_width = pill
+                .delta
+                .map_or(Some(0.0), |d| measure(d, 11.0, true).map(|w| w + 12.0))?;
+            return Some(
+                52.0 + measure(pill.ticker, 13.0, true)?
+                    + measure(pill.value, 12.0, true)?
+                    + delta_width,
+            );
+        }
         match spec {
             WidgetChipSpec::Clock {
                 layout,
@@ -1319,6 +1390,70 @@ impl DcompEngine {
                 return Ok(());
             }
 
+            if chrome == ChipChrome::Bare
+                && let Some(pill) = quote_pill(spec)
+            {
+                if let Some(icon) = pill.icon {
+                    draw_chip_icon(
+                        self,
+                        &self.d2d_factory,
+                        dc,
+                        icon,
+                        18.0,
+                        cy,
+                        18.0,
+                        pill.color.unwrap_or(pal.text_primary),
+                    )?;
+                } else {
+                    draw_text(
+                        "$",
+                        &fmt_14_b_l,
+                        rect(8.0, 0.0, 32.0, height_dips),
+                        &p_brush,
+                    );
+                }
+                let right = width_dips - 8.0;
+                let value_left = 36.0 + measure_text_w(pill.ticker, &fmt_13_b_l) + 8.0;
+                let delta_left = pill.delta.map_or(right, |delta| {
+                    right - measure_text_w(delta, &fmt_11_b_r) - 2.0
+                });
+                draw_text(
+                    pill.ticker,
+                    &fmt_13_b_l,
+                    rect(36.0, 0.0, value_left - 4.0, height_dips),
+                    &p_brush,
+                );
+                let value_brush = if pill.stale {
+                    dc.CreateSolidColorBrush(
+                        &color_rgba(pal.warning.0, pal.warning.1, pal.warning.2, 1.0),
+                        None,
+                    )?
+                } else {
+                    s_brush.clone()
+                };
+                draw_text(
+                    pill.value,
+                    &fmt_12_b_l,
+                    rect(value_left, 0.0, delta_left, height_dips),
+                    &value_brush,
+                );
+                if let Some(delta) = pill.delta {
+                    let color = if delta.starts_with('+') {
+                        pal.success
+                    } else {
+                        pal.danger
+                    };
+                    let brush =
+                        dc.CreateSolidColorBrush(&color_rgba(color.0, color.1, color.2, 1.0), None)?;
+                    draw_text(
+                        delta,
+                        &fmt_11_b_r,
+                        rect(delta_left, 0.0, right, height_dips),
+                        &brush,
+                    );
+                }
+                return Ok(());
+            }
             if has_sky_chrome && chrome != ChipChrome::Bare {
                 draw_card(border_rgb)?;
                 let radius = match chrome {
@@ -7016,6 +7151,8 @@ mod vertical_icon_tests {
         assert_eq!(primary, "42.5");
         assert_eq!(secondary, "");
 
+        let pill = quote_pill(&currency).expect("currency pill");
+        assert!(pill.delta.is_none());
         let crypto = WidgetChipSpec::Crypto {
             icon: WidgetIcon::Glyph(0),
             symbol: "BTC".into(),
@@ -7032,6 +7169,8 @@ mod vertical_icon_tests {
         assert_eq!(secondary, "");
         assert_eq!(vertical_primary_font_size("crypto"), 9.0);
 
+        let pill = quote_pill(&crypto).expect("crypto pill");
+        assert!(pill.icon.is_some());
         let stock = WidgetChipSpec::StockMarket {
             icon: WidgetIcon::Glyph(0),
             symbol: "AAPL".into(),

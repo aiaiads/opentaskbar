@@ -68,7 +68,19 @@ impl DynamicIslandWindow {
                 }
             }
             Presentation::Full => {
-                if vk == VK_LEFT {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_DOWN, VK_UP};
+                if self.island.expanded
+                    && matches!(vk, VK_DOWN | VK_UP)
+                    && let Some((_, max_scroll)) = self
+                        .detail_layout
+                        .as_ref()
+                        .and_then(|layout| layout.quote_viewport)
+                {
+                    let step = if vk == VK_DOWN { 48.0 } else { -48.0 };
+                    self.detail_scroll_offset =
+                        island_detail_scroll_offset(self.detail_scroll_offset, max_scroll, step);
+                    self.render_all();
+                } else if vk == VK_LEFT {
                     self.move_page(-1);
                 } else if vk == VK_RIGHT {
                     self.move_page(1);

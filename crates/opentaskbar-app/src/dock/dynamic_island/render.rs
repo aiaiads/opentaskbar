@@ -312,13 +312,20 @@ impl DynamicIslandWindow {
         // reference passes displayOrder, widgetOrder, defaultOrder and timedOrder. The
         // timed widgets are already part of DEFAULT_WIDGET_ORDER; adding the
         // persisted widget order restores user reordering in the island.
-        let ordered = policy::order_widgets(
+        let mut ordered = policy::order_widgets(
             &widget_ids,
             display_order,
             Some(&settings.widget_order),
             DEFAULT_WIDGET_ORDER,
         );
 
+        let mut saw_stocks = false;
+        ordered.retain(|id| {
+            if matches!(registry::canonical_widget_id(id), "markets" | "stockmarket") {
+                return !std::mem::replace(&mut saw_stocks, true);
+            }
+            true
+        });
         let selected_id = self.current_widget_id().map(str::to_owned);
         if ordered != self.page_ids {
             self.page_ids = ordered;
@@ -523,6 +530,7 @@ impl DynamicIslandWindow {
                             Some("media") => MEDIA_EXPANDED_HEIGHT_DIPS,
                             Some("clock" | "prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
+                            Some(id) if widgets::island_quotes::is_quote_page(id) => 344.0,
                             _ => policy::island_height_dips(true),
                         }
                     }
@@ -611,6 +619,12 @@ impl DynamicIslandWindow {
         self.page_ids
             .iter()
             .map(|id| {
+                if widgets::island_quotes::is_quote_page(id) {
+                    let spec = rt.island_chip_spec(id, &self.settings, self.is_dark);
+                    return sanitize_width(
+                        self.dcomp.compact_island_chip_width(&spec).unwrap_or(216.0),
+                    );
+                }
                 let width = if self.compact_widget(id) {
                     let canonical = registry::canonical_widget_id(id);
                     if matches!(canonical, "clock" | "dayprogress") {
@@ -941,7 +955,10 @@ impl DynamicIslandWindow {
             && (self.is_media_page_active()
                 || self.is_clock_page_active()
                 || self.is_weather_page_active()
-                || self.is_prayer_page_active())
+                || self.is_prayer_page_active()
+                || self
+                    .current_widget_id()
+                    .is_some_and(widgets::island_quotes::is_quote_page))
     }
 
     fn current_atmosphere_scene(&mut self) -> Option<AtmosphereScene> {
@@ -1514,10 +1531,10 @@ impl DynamicIslandWindow {
                 }
                 if redraw || self.page_keys[idx].is_empty() {
                     let id = &self.page_ids[idx];
-                    let spec = self
-                        .runtime
-                        .get()
-                        .chip_spec(id, &self.settings, self.is_dark);
+                    let spec =
+                        self.runtime
+                            .get()
+                            .island_chip_spec(id, &self.settings, self.is_dark);
                     // No hover or press background effect on island chips
                     // (maintainer call): hover and press stay tracked in
                     // pointer handling for cursor feedback and click/swipe
@@ -1581,7 +1598,17 @@ impl DynamicIslandWindow {
         if self.island.expanded
             && let Some(id) = self.current_widget_id().map(str::to_owned)
         {
-            let spec = self.runtime.get().island_detail_spec(&id, &self.settings);
+            let (spec, quotes) = match self
+                .runtime
+                .get()
+                .island_quotes(registry::canonical_widget_id(&id), &self.settings)
+            {
+                Some((spec, rows)) => (spec, Some(rows)),
+                None => (
+                    self.runtime.get().island_detail_spec(&id, &self.settings),
+                    None,
+                ),
+            };
             let open_full = spec.has_full_flyout && has_real_widget_flyout(&id);
             let bottom_inset = if self.groups.len() > 1 {
                 DETAILS_BOTTOM_WITH_DOTS_DIPS
@@ -1844,7 +1871,16 @@ impl DynamicIslandWindow {
             } else {
                 None
             };
-            let layout = if let Some(stats) = stats_detail {
+            let layout = if let Some(rows) = &quotes {
+                island_quote_layout(
+                    self.width_dips,
+                    self.height_dips(),
+                    bottom_inset,
+                    rows.len(),
+                    spec.actions.len() + usize::from(open_full),
+                    self.detail_scroll_offset,
+                )
+            } else if let Some(stats) = stats_detail {
                 let process_count = match &stats.processes {
                     widgets::IslandStatsProcesses::Ready(rows) => rows.len(),
                     widgets::IslandStatsProcesses::Loading
@@ -1895,6 +1931,8 @@ impl DynamicIslandWindow {
                 layout.notch_stats.as_ref().map(|stats| stats.scroll_offset)
             {
                 self.detail_scroll_offset = scroll_offset;
+            } else if let Some((_, max_scroll)) = layout.quote_viewport {
+                self.detail_scroll_offset = self.detail_scroll_offset.min(max_scroll);
             }
             let mut key = String::with_capacity(512);
             let _ = write!(
@@ -1905,6 +1943,9 @@ impl DynamicIslandWindow {
                 self.hovered_action,
                 self.pressed_action,
             );
+            if let Some(rows) = &quotes {
+                let _ = write!(key, "|{rows:?}");
+            }
             if let Some(ref media) = media_detail {
                 let _ = write!(
                     key,
@@ -1970,6 +2011,7 @@ impl DynamicIslandWindow {
                     clock: clock_detail.as_ref(),
                     weather: weather_detail.as_ref(),
                     stats: stats_detail,
+                    quotes: quotes.as_deref(),
                 };
                 match self.dcomp.create_island_detail_surface(&render) {
                     Ok(surf) => {

@@ -1439,6 +1439,12 @@ fn island_detail_spec_covers_builtin_catalog_widgets_with_localized_titles() {
                 1,
                 "prayer must expose 1 primary action (Choose a city / Refresh)"
             );
+        } else if island_quotes::is_quote_page(id) {
+            assert!(
+                runtime
+                    .island_quotes(id, &settings)
+                    .is_some_and(|(_, rows)| !rows.is_empty())
+            );
         } else {
             assert!(!spec.rows.is_empty(), "rows must not be empty for {id}");
         }
@@ -1777,12 +1783,19 @@ fn currency_snapshot_is_shared_by_chip_island_and_flyout_without_filling_history
             ..
         }
     ));
-    let island = runtime.island_detail_spec("currency", &settings);
-    assert_eq!(
-        island.headline.as_str(),
-        display.rate.as_deref().unwrap_or("")
-    );
-    assert_eq!(island.rows.len(), 4);
+    let (spec, rows) = runtime
+        .island_quotes("currency", &settings)
+        .expect("currency quotes");
+    assert_eq!(rows[0].price, display.rate.as_deref().unwrap_or(""));
+    assert_eq!(rows.len(), 3);
+    assert_eq!(spec.headline, "4300.00 TRY");
+    assert_eq!(spec.actions[1].label, "USD");
+    runtime.converter_base = 1;
+    runtime.converter_amount = 2.0;
+    let (spec, _) = runtime
+        .island_quotes("currency", &settings)
+        .expect("converted EUR");
+    assert_eq!(spec.headline, "103.20 TRY");
 
     let flyout = WidgetRuntime::currency_spec(&flyout_display, false);
     assert!(flyout.blocks.iter().any(|block| matches!(
@@ -1822,7 +1835,7 @@ fn currency_snapshot_is_shared_by_chip_island_and_flyout_without_filling_history
 
 #[test]
 fn crypto_snapshot_is_shared_by_chip_island_and_flyout_with_completed_candles() {
-    let mut runtime = WidgetRuntime::default();
+    let runtime = WidgetRuntime::default();
     let settings = DockSettings::default();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1835,6 +1848,7 @@ fn crypto_snapshot_is_shared_by_chip_island_and_flyout_with_completed_candles() 
             status: telemetry::CryptoAssetStatus::Available,
             close_price: Some(price),
             change_percent: Some(change),
+            day_change_percent: Some(change),
             history: (0..24).map(|index| price - f64::from(index)).collect(),
             last_closed_at_unix: Some(now),
         })
@@ -1874,9 +1888,12 @@ fn crypto_snapshot_is_shared_by_chip_island_and_flyout_with_completed_candles() 
             ..
         } if symbol == "BTC" && pair == "BTC/USD" && price == "$92,480"
     ));
-    let island = runtime.island_detail_spec("crypto", &settings);
-    assert_eq!(island.headline, "$92,480");
-    assert_eq!(island.rows.len(), 4);
+    let (_, rows) = runtime
+        .island_quotes("crypto", &settings)
+        .expect("crypto quotes");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].price, "$92,480");
+    assert_eq!(rows[1].change.as_deref(), Some("+2.31%"));
 
     let flyout = WidgetRuntime::crypto_spec(&flyout_display, false);
     assert!(flyout.blocks.iter().any(|block| matches!(
