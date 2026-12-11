@@ -39,11 +39,14 @@ use std::path::Path;
 use opentaskbar_core::i18n as loc;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::PWSTR;
+use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_EXPAND_SZ, REG_SZ, RegCloseKey,
     RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
 };
-use windows_sys::Win32::UI::Shell::{KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+use windows_sys::Win32::UI::Shell::{
+    KF_FLAG_DONT_VERIFY, NOTIFYICONIDENTIFIER, SHGetKnownFolderPath, Shell_NotifyIconGetRect,
+};
 use windows_sys::core::GUID;
 
 const SETTINGS_KEY: &str = r"Control Panel\NotifyIconSettings";
@@ -357,6 +360,27 @@ fn normalize_guid(raw: &str) -> Option<String> {
         &hex[16..20],
         &hex[20..32]
     ))
+}
+
+/// Confirms that the Shell still has the notification icon registered.
+/// A successful query can also identify an icon in the collapsed overflow.
+pub fn notification_icon_exists(hwnd: usize, uid: Option<u32>, guid: Option<&str>) -> bool {
+    let guid = guid
+        .and_then(normalize_guid)
+        .and_then(|guid| u128::from_str_radix(&guid.replace('-', ""), 16).ok());
+    if guid.is_none() && (hwnd == 0 || uid.is_none()) {
+        return false;
+    }
+    let identifier = NOTIFYICONIDENTIFIER {
+        cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+        hWnd: hwnd as _,
+        uID: uid.unwrap_or_default(),
+        guidItem: GUID::from_u128(guid.unwrap_or_default()),
+    };
+    let mut rect = RECT::default();
+    // SAFETY: identifier contains a Shell GUID or HWND/UID; rect is writable.
+    // S_FALSE can identify an icon in a collapsed overflow on older Windows.
+    unsafe { Shell_NotifyIconGetRect(&raw const identifier, &raw mut rect) >= 0 }
 }
 
 /// Stable pin key: GUID when available, otherwise executable path and icon ID.

@@ -227,13 +227,18 @@ fn primary_activation_uses_registered_icon_id_and_protocol() {
     let packed = pack_point_wparam(point);
     assert_eq!(
         primary_activation_messages(42, NOTIFYICON_VERSION_4, point, false),
-        vec![(packed, pack_v4_lparam(WM_USER, 42))], // NIN_SELECT
+        vec![
+            (packed, pack_v4_lparam(WM_LBUTTONDOWN, 42)),
+            (packed, pack_v4_lparam(WM_LBUTTONUP, 42)),
+            (packed, pack_v4_lparam(WM_USER, 42)),
+        ],
     );
     assert_eq!(
         primary_activation_messages(42, NOTIFYICON_VERSION_4, point, true),
         vec![
             (packed, pack_v4_lparam(WM_LBUTTONDBLCLK, 42)),
             (packed, pack_v4_lparam(WM_LBUTTONUP, 42)),
+            (packed, pack_v4_lparam(WM_USER, 42)),
         ],
     );
 }

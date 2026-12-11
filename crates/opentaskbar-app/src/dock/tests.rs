@@ -2555,6 +2555,8 @@ fn slot_icon_representative_is_stable_when_foreground_window_changes() {
     );
     assert_eq!(slots.len(), 1);
     assert_eq!(slots[0].rep_hwnd, Some(501));
+    let icon_key = slot_icon_key(&slots[0]).unwrap();
+    assert!(icon_key.starts_with("hwnd:501:"));
 
     // Foreground flips to the main window; representative must not move.
     let mut flipped = vec![main, secondary];
@@ -2563,6 +2565,7 @@ fn slot_icon_representative_is_stable_when_foreground_window_changes() {
     let rebuilt = build_slots_for(&[], &flipped, &slots, &DockSettings::default());
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].rep_hwnd, Some(501));
+    assert_eq!(slot_icon_key(&rebuilt[0]).unwrap(), icon_key);
 }
 
 #[test]

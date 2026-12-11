@@ -357,6 +357,17 @@ pub fn show_flyout_impl<'a>(
             }
             break;
         }
+        if is_tray
+            && msg.hwnd as usize == owner_hwnd
+            && crate::dock::tray_flyout_owner_message(msg.message, msg.wParam)
+        {
+            state.dispatch_live(LiveEvent::TrayOwnerMessage {
+                message: msg.message,
+                wparam: msg.wParam,
+                lparam: msg.lParam,
+            });
+            continue;
+        }
         unsafe {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

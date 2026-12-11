@@ -251,6 +251,16 @@ const WM_APP_NOTIFICATION_BADGE: u32 = WM_APP + 7;
 const WM_APP_SHELL_FLYOUT: u32 = WM_APP + 8;
 /// Window enumeration reply ready; drain it without waiting for TIMER_POLL.
 const WM_APP_WINDOW_SNAPSHOT: u32 = WM_APP + 9;
+
+/// Owner messages that must continue to run while the tray flyout holds
+/// the dock's mutable state in its nested message loop.
+pub(crate) fn tray_flyout_owner_message(message: u32, wparam: usize) -> bool {
+    matches!(
+        message,
+        WM_APP_WINDOW_SNAPSHOT | WM_APP_ICONS | WM_APP_VSYNC
+    ) || (message == WM_TIMER && matches!(wparam, TIMER_POLL | TIMER_WINDOW_CREATION))
+        || (message != 0 && message == SHELLHOOK_MSG.load(std::sync::atomic::Ordering::Relaxed))
+}
 /// Start-menu state change posted from the WinEvent hook (WS-D): wakes hidden
 /// docks instantly on Start open/close and re-asserts the topmost Z-order.
 const WM_APP_START_MENU_STATE: u32 = WM_APP + 10;

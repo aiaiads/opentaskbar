@@ -1310,12 +1310,21 @@ impl DockState {
             let _modal_guard = dynamic_island::ModalFlyoutGuard::enter();
             // The owner WndProc cannot borrow DockState again in the nested
             // flyout loop. Apply live tray changes through this existing borrow.
-            let mut refresh_dock = |changes: Vec<(String, bool)>| {
-                for (path, pinned) in changes {
-                    self.set_background_pin(&path, pinned);
+            let mut refresh_dock = |update| match update {
+                tray::TrayDockUpdate::OwnerMessage {
+                    message,
+                    wparam,
+                    lparam,
+                } => {
+                    self.handle_tray_owner_message(message, wparam, lparam);
                 }
-                if self.sync_live_tray_icons() {
-                    self.update_visuals();
+                tray::TrayDockUpdate::Pins(changes) => {
+                    for (path, pinned) in changes {
+                        self.set_background_pin(&path, pinned);
+                    }
+                    if self.sync_live_tray_icons() {
+                        self.update_visuals();
+                    }
                 }
             };
             tray::open_background_apps_flyout(

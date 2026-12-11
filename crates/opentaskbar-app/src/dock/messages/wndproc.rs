@@ -670,34 +670,7 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_APP_VSYNC => {
-            VSYNC_REPOST_PENDING.with(|pending| pending.set(false));
-            state.tick_pending.store(false, Ordering::Release);
-            if state.is_suspended() {
-                state.set_animating(false);
-                state.last_frame = None;
-                return 0;
-            }
-            let now = Instant::now();
-            if state.genie.is_none() && !state.is_animating() && !state.has_pending_motion(now) {
-                return 0;
-            }
-            let moving = state.step_animations(now);
-            if state.genie.is_some() {
-                state.tick_genie();
-            }
-            let effective = effective_animations_enabled(
-                state.settings.animations_enabled,
-                state.settings.focus_mode,
-            );
-            if !vsync_tick_allowed(effective, moving || state.genie.is_some()) {
-                // Park BEFORE submitting the final snapped frame so `sync_rect_quantized`
-                // sees `is_animating() == false` and snaps glass surfaces cleanly once.
-                state.set_animating(false);
-            }
-            state.update_visuals();
-            // Re-evaluate the input region after a frame so the headroom stops
-            // blocking the app behind it as soon as animations settle.
-            state.sync_input_region();
+            state.handle_dock_vsync();
             0
         }
         WM_APP_DOCK_ESCAPE => {
@@ -1270,29 +1243,7 @@ unsafe extern "system" fn dock_wnd_proc(
             0
         }
         WM_TIMER if wparam == TIMER_WINDOW_CREATION => {
-            // One-shot: Windows does not repeat it, but kill it explicitly so a
-            // re-armed chain always starts from a clean state.
-            unsafe {
-                let _ = KillTimer(hwnd, TIMER_WINDOW_CREATION);
-            }
-            if state.is_suspended() {
-                state.stop_window_creation_follow_up();
-                return 0;
-            }
-            // Bypass the poll throttle for this event-driven scan. If another
-            // scan is still in flight the dirty flag replays this one.
-            if state.any_drag_active() {
-                // A drag freezes snapshots; re-arm this step instead of consuming
-                // the chain empty. The dirty flag survives for the later scan.
-                state.window_snapshot_dirty = true;
-                state.defer_window_creation_follow_up();
-            } else {
-                state.window_snapshot_dirty = true;
-                if state.sync_slots(true) {
-                    state.update_visuals();
-                }
-                state.advance_window_creation_follow_up();
-            }
+            state.handle_window_creation_timer();
             0
         }
         WM_TIMER if wparam == TIMER_WINDOW_CLOSE => {
@@ -2620,6 +2571,95 @@ impl DockState {
                 self.set_keyboard_focus_cell(next, false);
             }
             VK_RETURN => self.activate_keyboard_slot(),
+            _ => {}
+        }
+    }
+}
+
+impl DockState {
+    fn handle_dock_vsync(&mut self) {
+        VSYNC_REPOST_PENDING.with(|pending| pending.set(false));
+        self.tick_pending.store(false, Ordering::Release);
+        if self.is_suspended() {
+            self.set_animating(false);
+            self.last_frame = None;
+            return;
+        }
+        let now = Instant::now();
+        if self.genie.is_none() && !self.is_animating() && !self.has_pending_motion(now) {
+            return;
+        }
+        let moving = self.step_animations(now);
+        if self.genie.is_some() {
+            self.tick_genie();
+        }
+        let effective = effective_animations_enabled(
+            self.settings.animations_enabled,
+            self.settings.focus_mode,
+        );
+        if !vsync_tick_allowed(effective, moving || self.genie.is_some()) {
+            // Park BEFORE submitting the final snapped frame so `sync_rect_quantized`
+            // sees `is_animating() == false` and snaps glass surfaces cleanly once.
+            self.set_animating(false);
+        }
+        self.update_visuals();
+        // Re-evaluate the input region after a frame so the headroom stops
+        // blocking the app behind it as soon as animations settle.
+        self.sync_input_region();
+    }
+
+    fn handle_window_creation_timer(&mut self) {
+        // One-shot: Windows does not repeat it, but kill it explicitly so a
+        // re-armed chain always starts from a clean self.
+        unsafe {
+            let _ = KillTimer(self.hwnd as HWND, TIMER_WINDOW_CREATION);
+        }
+        if self.is_suspended() {
+            self.stop_window_creation_follow_up();
+            return;
+        }
+        // Bypass the poll throttle for this event-driven scan. If another
+        // scan is still in flight the dirty flag replays this one.
+        if self.any_drag_active() {
+            // A drag freezes snapshots; re-arm this step instead of consuming
+            // the chain empty. The dirty flag survives for the later scan.
+            self.window_snapshot_dirty = true;
+            self.defer_window_creation_follow_up();
+        } else {
+            self.window_snapshot_dirty = true;
+            if self.sync_slots(true) {
+                self.update_visuals();
+            }
+            self.advance_window_creation_follow_up();
+        }
+    }
+
+    pub(super) fn handle_tray_owner_message(&mut self, message: u32, wparam: usize, lparam: isize) {
+        match message {
+            WM_APP_VSYNC => self.handle_dock_vsync(),
+            WM_APP_ICONS => {
+                if self.sync_live_tray_icons() {
+                    self.update_visuals();
+                }
+                self.drain_loaded_icons();
+            }
+            WM_TIMER if wparam == TIMER_WINDOW_CREATION => self.handle_window_creation_timer(),
+            WM_APP_WINDOW_SNAPSHOT if !self.is_suspended() => {
+                if self.window_snapshot_in_flight && self.sync_slots(true) {
+                    self.update_visuals();
+                }
+            }
+            WM_TIMER if wparam == TIMER_POLL && !self.is_suspended() => {
+                let slots_changed = self.sync_slots(true);
+                let tray_changed = self.sync_live_tray_icons();
+                self.request_tray_refresh();
+                if slots_changed || tray_changed {
+                    self.update_visuals();
+                }
+            }
+            _ if message == SHELLHOOK_MSG.load(Ordering::Relaxed) => {
+                self.handle_shell_hook(wparam, lparam as usize);
+            }
             _ => {}
         }
     }

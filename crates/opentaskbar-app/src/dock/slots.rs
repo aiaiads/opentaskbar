@@ -707,6 +707,19 @@ pub fn slot_icon_key(slot: &DockSlot) -> Option<Cow<'_, str>> {
         )));
     }
     let source = slot.icon_source.trim();
+    // Ordinary running Win32 windows can supply artwork that differs from
+    // their executable (for example an Electron window's class HICON).
+    if !slot.pinned
+        && slot.group_index.is_none()
+        && !source.is_empty()
+        && slot
+            .aumid
+            .as_deref()
+            .is_none_or(|id| !is_apps_folder_aumid(id))
+        && let Some(hwnd) = slot.rep_hwnd.filter(|&hwnd| hwnd != 0)
+    {
+        return Some(Cow::Owned(format!("hwnd:{hwnd}:{}", slot.key)));
+    }
     if !source.is_empty() {
         Some(Cow::Borrowed(source))
     } else {

@@ -509,14 +509,12 @@ pub fn primary_activation_messages(
     };
     if version >= NOTIFYICON_VERSION_4 {
         let wp = pack_point_wparam(point);
-        if !double_click {
-            // Send one selection notification; a client may handle both
-            // NIN_SELECT and WM_LBUTTONUP as activation.
-            return vec![(wp, pack_v4_lparam(WM_USER, uid))]; // NIN_SELECT
-        }
+        // Explorer delivers all three events for both click releases.
+        // Some clients listen only to the mouse events, others to NIN_SELECT.
         vec![
             (wp, pack_v4_lparam(down, uid)),
             (wp, pack_v4_lparam(WM_LBUTTONUP, uid)),
+            (wp, pack_v4_lparam(WM_USER, uid)), // NIN_SELECT
         ]
     } else {
         vec![

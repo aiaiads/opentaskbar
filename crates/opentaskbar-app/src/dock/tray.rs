@@ -982,6 +982,77 @@ impl RunningProcessMap {
     }
 }
 
+/// Registry entries describe notification preferences, including icons that
+/// were removed by apps still running in the background. Check the exact
+/// registration with the Shell before exposing a fallback as a live row.
+fn confirm_registry_tray_owners(apps: &mut Vec<BackgroundApp>, processes: &mut RunningProcessMap) {
+    let mut windows: HashMap<u32, Vec<usize>> = HashMap::new();
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> windows_sys::core::BOOL {
+        let mut pid = 0;
+        // SAFETY: the caller owns the map and EnumWindows invokes synchronously.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &raw mut pid);
+            let windows = &mut *(lparam as *mut HashMap<u32, Vec<usize>>);
+            windows.entry(pid).or_default().push(hwnd as usize);
+        }
+        1
+    }
+    // SAFETY: collect only reads the HWND's PID and writes to the local map.
+    unsafe { EnumWindows(Some(collect), (&raw mut windows) as LPARAM) };
+    let mut child: HWND = std::ptr::null_mut();
+    loop {
+        // SAFETY: enumerate message-only windows, which EnumWindows does not visit.
+        child = unsafe { FindWindowExW(HWND_MESSAGE, child, std::ptr::null(), std::ptr::null()) };
+        if child.is_null() {
+            break;
+        }
+        // SAFETY: collect receives the same live map as above.
+        unsafe { collect(child, (&raw mut windows) as LPARAM) };
+    }
+    let session = process_session_id(std::process::id());
+    apps.retain_mut(|app| {
+        if let Some(guid) = app.tray_guid.as_deref() {
+            if app.pid == 0 {
+                app.pid = processes.resolve_live_pid(&app.exe_path).0;
+            }
+            return app.pid != 0 && tray_host::notification_icon_exists(0, None, Some(guid));
+        }
+        let Some(uid) = app.tray_uid else {
+            return false;
+        };
+        let Some(pids) = processes.by_file.get(&file_lower(&app.exe_path)).cloned() else {
+            return false;
+        };
+        let wanted = exe_lower(&app.exe_path);
+        let mut registered = None;
+        for pid in pids {
+            if session.is_some() && process_session_id(pid) != session {
+                continue;
+            }
+            if processes.full_path_lower(pid) != Some(wanted.as_str()) {
+                continue;
+            }
+            for &hwnd in windows.get(&pid).into_iter().flatten() {
+                if tray_host::notification_icon_exists(hwnd, Some(uid), None) {
+                    if registered.is_some() {
+                        return false;
+                    }
+                    registered = Some((pid, hwnd));
+                }
+            }
+        }
+        let Some((pid, hwnd)) = registered else {
+            return false;
+        };
+        if app.pid != pid {
+            app.hwnd = 0;
+        }
+        app.pid = pid;
+        app.tray_hwnd = hwnd;
+        true
+    });
+}
+
 /// Pure: fill an actionable `hwnd` for rows that still lack one, using only
 /// the window snapshot. `preferred` is the result of `find_app_window(pid)`.
 /// Rows whose process is unknown are left untouched.
@@ -1433,6 +1504,7 @@ fn enumerate_background_apps_unfiltered(processes: &mut RunningProcessMap) -> Ve
             return live_apps;
         }
         let mut reg_apps = merge_background_apps(registry_icons, app_windows);
+        confirm_registry_tray_owners(&mut reg_apps, processes);
         attach_hwnd_fallbacks_with_snapshot(&mut reg_apps, &windows, processes);
         let mut reg_apps =
             filter_and_deduplicate_live_apps(reg_apps, |path| Path::new(path).exists());
@@ -1443,6 +1515,7 @@ fn enumerate_background_apps_unfiltered(processes: &mut RunningProcessMap) -> Ve
     }
 
     let mut registry_apps = merge_background_apps(registry_icons(), app_windows);
+    confirm_registry_tray_owners(&mut registry_apps, processes);
     attach_hwnd_fallbacks_with_snapshot(&mut registry_apps, &windows, processes);
     let mut registry_apps =
         filter_and_deduplicate_live_apps(registry_apps, |path| Path::new(path).exists());
@@ -1460,55 +1533,62 @@ const QT_TRAY_WINDOW_TITLE: &str = "QTrayIconMessageWindow";
 const WECHAT_TRAY_WINDOW_TITLE: &str = "WxTrayIconMessageWindow";
 /// Qt's `MYWM_NOTIFYICON` tray callback message.
 const QT_TRAY_CALLBACK_MESSAGE: u32 = WM_APP + 101;
-/// `NIN_SELECT`: a primary click on a `NOTIFYICON_VERSION_4` tray icon.
-const NIN_SELECT: u32 = WM_USER;
 
 /// Restores a tray-only Qt app (OBS Studio, qBittorrent, ...) the way a click
 /// on its real tray icon would. Qt does not notice a hidden main window being
 /// shown with `ShowWindow` and leaves it unpainted (a blank white frame), so
 /// the app has to un-hide itself through its own tray handler.
-fn activate_qt_tray_icon(pid: u32) -> bool {
-    // Search both the stock Qt receiver title and WeChat's own receiver
-    // title; the process check below keeps either from firing on a
-    // foreign app's window.
+fn activate_qt_tray_icon(app: &BackgroundApp, pid: u32, point: POINT, double_click: bool) -> bool {
+    if app.tray_uid != Some(0) || app.tray_hwnd == 0 || app.pid != pid {
+        return false;
+    }
     for title_text in [QT_TRAY_WINDOW_TITLE, WECHAT_TRAY_WINDOW_TITLE] {
-        if try_activate_tray_receiver(pid, title_text) {
+        if try_activate_tray_receiver(app, title_text, point, double_click) {
             return true;
         }
     }
     false
 }
 
-fn try_activate_tray_receiver(pid: u32, title_text: &str) -> bool {
+fn try_activate_tray_receiver(
+    app: &BackgroundApp,
+    title_text: &str,
+    point: POINT,
+    double_click: bool,
+) -> bool {
     let title: Vec<u16> = title_text.encode_utf16().chain(Some(0)).collect();
-    let mut after: HWND = std::ptr::null_mut();
-    loop {
-        // SAFETY: `title` is NUL-terminated; a null parent searches top-level windows.
-        after = unsafe {
-            FindWindowExW(
-                std::ptr::null_mut(),
-                after,
-                std::ptr::null(),
-                title.as_ptr(),
-            )
-        };
-        if after.is_null() {
-            return false;
+    for parent in [std::ptr::null_mut(), HWND_MESSAGE] {
+        let mut after: HWND = std::ptr::null_mut();
+        loop {
+            // SAFETY: title is terminated; search top-level or message-only windows.
+            after = unsafe { FindWindowExW(parent, after, std::ptr::null(), title.as_ptr()) };
+            if after.is_null() {
+                break;
+            }
+            if after as usize != app.tray_hwnd
+                || !verified_window(app.tray_hwnd, app.pid, &app.exe_path)
+            {
+                continue;
+            }
+            if !tray_host::notification_icon_exists(
+                app.tray_hwnd,
+                app.tray_uid,
+                app.tray_guid.as_deref(),
+            ) {
+                return false;
+            }
+            // Qt uses icon ID zero and handles the low word of the v4 callback.
+            // Preserve the gesture instead of substituting a single selection.
+            let messages = live_tray::primary_activation_messages(0, 4, point, double_click);
+            // SAFETY: post only the framework's registered callback to the
+            // Shell-confirmed receiver with the expected PID, path, and title.
+            unsafe { AllowSetForegroundWindow(app.pid) };
+            return messages.into_iter().all(|(wparam, lparam)| unsafe {
+                PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, wparam, lparam) != 0
+            });
         }
-        let mut owner_pid = 0;
-        // SAFETY: `after` was just returned by `FindWindowExW`.
-        unsafe { GetWindowThreadProcessId(after, &mut owner_pid) };
-        if owner_pid != pid {
-            continue;
-        }
-        // SAFETY: plain message post to a window of the verified process; the
-        // foreground grant lets the app raise the window it is about to show.
-        // Icon id 0 (high word) is the id Qt registers its icons with.
-        return unsafe {
-            AllowSetForegroundWindow(pid);
-            PostMessageW(after, QT_TRAY_CALLBACK_MESSAGE, 0, NIN_SELECT as isize) != 0
-        };
     }
+    false
 }
 
 static TRAY_ACTIVATION_GENERATION: AtomicUsize = AtomicUsize::new(0);
@@ -1687,6 +1767,10 @@ fn activate_or_relaunch(
     {
         return;
     }
+    if app.pid != 0 {
+        // SAFETY: the row's current process was identified by tray discovery.
+        unsafe { AllowSetForegroundWindow(app.pid) };
+    }
     let app = app.clone();
     dispatch_tray_activation(generation, move |generation, point| {
         activate_background_app(owner, app, generation, point, double_click, source_flyout);
@@ -1744,7 +1828,7 @@ fn activate_background_app(
         return;
     }
     if !verified_pid && !exact {
-        if activation_is_current(generation) {
+        if double_click.is_none() && activation_is_current(generation) {
             show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
         }
         return;
@@ -1833,6 +1917,12 @@ fn activate_background_app(
     if registered_first && post_registered() {
         return;
     }
+    if !multiple_icons
+        && activation_is_current(generation)
+        && activate_qt_tray_icon(&app, app.pid, point, use_double_click)
+    {
+        return;
+    }
     if !use_double_click
         && !multiple_icons
         && activation_is_current(generation)
@@ -1875,22 +1965,10 @@ fn activate_background_app(
         return;
     }
     if double_click.is_some() {
-        if !multiple_icons && icon.is_none() {
-            for &pid in &pids {
-                if activation_is_current(generation) && activate_qt_tray_icon(pid) {
-                    return;
-                }
-            }
-        }
         if activation_is_current(generation) {
             show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
         }
         return;
-    }
-    for &pid in &pids {
-        if activation_is_current(generation) && activate_qt_tray_icon(pid) {
-            return;
-        }
     }
     if let Some((window, pid)) = hidden_window
         && try_window_activation(owner, window, pid, &app.exe_path, generation)
@@ -2873,6 +2951,15 @@ fn build_tray_flyout_spec(
 /// Opens our shared `DockFlyout` for Background Apps with icons, scroll overflow, and right-click menu.
 /// Live updates also refresh the dock through the caller's existing mutable borrow.
 /// Returns any mutations still pending when the popup closes.
+pub(super) enum TrayDockUpdate {
+    Pins(Vec<(String, bool)>),
+    OwnerMessage {
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+    },
+}
+
 pub(super) fn open_background_apps_flyout(
     owner_hwnd: usize,
     is_dark: bool,
@@ -2880,7 +2967,7 @@ pub(super) fn open_background_apps_flyout(
     anchor_center_x_px: i32,
     anchor_bottom_y_px: i32,
     edge: flyout::FlyoutEdge,
-    on_dock_update: &mut dyn FnMut(Vec<(String, bool)>),
+    on_dock_update: &mut dyn FnMut(TrayDockUpdate),
 ) -> Vec<(String, bool)> {
     let pinned_paths = Arc::new(Mutex::new(settings.user_pinned_background_apps.clone()));
     let pins_in_flyout_only = tray_pins_in_flyout_only(settings);
@@ -3174,13 +3261,25 @@ pub(super) fn open_background_apps_flyout(
                 flyout::LiveOutcome::Close
             }
         }
+        flyout::LiveEvent::TrayOwnerMessage {
+            message,
+            wparam,
+            lparam,
+        } => {
+            on_dock_update(TrayDockUpdate::OwnerMessage {
+                message,
+                wparam,
+                lparam,
+            });
+            flyout::LiveOutcome::KeepOpen
+        }
         flyout::LiveEvent::Update => {
             let changes = std::mem::take(
                 &mut *live_pin_changes
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner),
             );
-            on_dock_update(changes);
+            on_dock_update(TrayDockUpdate::Pins(changes));
             let current_icons: std::collections::HashSet<_> = live_tray::cached_snapshot()
                 .iter()
                 .map(LiveTrayIcon::identity_key)
