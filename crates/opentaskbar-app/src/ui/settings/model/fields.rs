@@ -3,7 +3,7 @@
 // Legacy lint debt in this module; new code must satisfy the workspace lints.
 #![allow(clippy::assigning_clones)]
 use crate::ui::components::{FocusPolicy, apply_focus_ring};
-use crate::ui::components::{hold_stepper, ios_switch};
+use crate::ui::components::{hold_stepper, ios_switch, live_slider};
 use crate::ui::settings::*;
 use crate::ui::text_input::{TextInput, blinking_caret};
 
@@ -240,6 +240,10 @@ impl SettingsView {
         .into_any_element()
     }
 
+    /// Continuous-value control (ratios, percentages, fine-grained sizes): pages
+    /// use this gate — never `live_slider` directly — and handlers mark edits
+    /// dirty through `auto_save`/`live_save` instead of writing to disk.
+    ///
     /// Stepped slider that forwards each step index directly to a `&mut Self` handler.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn setting_slider<F>(
@@ -267,8 +271,10 @@ impl SettingsView {
         })
     }
 
-    /// Bounded integer stepper; each click marks the settings dirty. Bounds are
-    /// inclusive and the read/write pair keeps each row tied to its own field.
+    /// Bounded integer stepper for whole-number steps (indices, exact pixel
+    /// counts); each click marks the settings dirty. Bounds are inclusive and
+    /// the read/write pair keeps each row tied to its own field. Continuous
+    /// values use [`Self::setting_slider`] instead.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn number_stepper(
         &self,
@@ -302,15 +308,8 @@ impl SettingsView {
         let step = step.max(1);
         let read: std::rc::Rc<StepperRead> = std::rc::Rc::new(read);
         let write: std::rc::Rc<StepperWrite> = std::rc::Rc::new(write);
-        let minus_read = read.clone();
-        let minus_write = write.clone();
-        let plus_read = read.clone();
-        let plus_write = write.clone();
-        let edit_write = write;
-        let entity = cx.entity().downgrade();
-        let end_repeat = move |_window: &mut Window, app: &mut App| {
-            let _ = entity.update(app, SettingsView::end_stepper_repeat);
-        };
+        let edit_write = write.clone();
+        let step_read = read.clone();
         let readout = if let Some(edit) = self.stepper_edit.as_ref().filter(|edit| edit.id == id) {
             let edit_value = edit.value.clone();
             let edit_suffix = edit.suffix.clone();
@@ -396,6 +395,34 @@ impl SettingsView {
                 .child(display_value)
                 .into_any_element()
         };
+        self.stepper_with_readout(id, t, readout, min, max, step, step_read, write, cx)
+    }
+
+    /// Hold-to-repeat stepper with a caller-formatted readout. This is the one
+    /// gate pages use for steppers whose display is not a plain integer (for
+    /// example "Off" at zero or a one-decimal thickness); the press/hold/repeat
+    /// plumbing stays here so pages never call `hold_stepper` directly.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn stepper_with_readout(
+        &self,
+        id: &'static str,
+        t: &UiTheme,
+        readout: impl IntoElement + 'static,
+        min: i32,
+        max: i32,
+        step: i32,
+        read: std::rc::Rc<StepperRead>,
+        write: std::rc::Rc<StepperWrite>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let entity = cx.entity().downgrade();
+        let end_repeat = move |_window: &mut Window, app: &mut App| {
+            let _ = entity.update(app, SettingsView::end_stepper_repeat);
+        };
+        let minus_read = read.clone();
+        let minus_write = write.clone();
+        let plus_read = read;
+        let plus_write = write;
         hold_stepper(
             SharedString::from(format!("{id}-minus")),
             SharedString::from(format!("{id}-plus")),

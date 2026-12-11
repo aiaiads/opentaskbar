@@ -1992,21 +1992,16 @@ impl SettingsView {
                     .w_full()
                     .px(px(14.0))
                     .py(px(6.0))
-                    .child(
-                        div()
-                            .w_full()
-                            .px(px(10.0))
-                            .py(px(6.0))
-                            .rounded(px(7.0))
-                            .bg(rgba(if *ok {
-                                t.accent_soft
-                            } else {
-                                t.destructive_soft
-                            }))
-                            .text_size(px(fonts::scaled_size(11.5)))
-                            .text_color(rgba(if *ok { t.accent } else { t.destructive }))
-                            .child(msg.clone()),
-                    )
+                    .child(status_banner(
+                        t,
+                        if *ok {
+                            StatusBannerKind::Success
+                        } else {
+                            StatusBannerKind::Error
+                        },
+                        msg.clone(),
+                        None,
+                    ))
                     .into_any_element(),
             );
         }

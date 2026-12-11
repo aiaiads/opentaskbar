@@ -179,6 +179,13 @@ pub enum TypeRole {
     ChipPrimary,
     ChipSecondary,
     ChipNumeric,
+    /// Settings section header above a card (`section_card` title). Smaller than
+    /// [`Self::SectionTitle`], which stays reserved for larger section headings.
+    SectionHeader,
+    /// Title text of a single settings row.
+    RowTitle,
+    /// Compact status text (banners, footers, badges).
+    StatusText,
 }
 
 /// Logical DIP typography metrics for a semantic [`TypeRole`] before user font scaling.
@@ -246,6 +253,19 @@ impl TypeRole {
                 size_dip: 14.0,
                 line_dip: 18.0,
                 weight: 600,
+            },
+            // Section header and row title share the metrics the Settings
+            // components were authored with (13 px semibold); the roles exist
+            // so the two surfaces can diverge independently later.
+            Self::SectionHeader | Self::RowTitle => TypeSpec {
+                size_dip: 13.0,
+                line_dip: 18.0,
+                weight: 600,
+            },
+            Self::StatusText => TypeSpec {
+                size_dip: 12.0,
+                line_dip: 16.0,
+                weight: 500,
             },
         }
     }

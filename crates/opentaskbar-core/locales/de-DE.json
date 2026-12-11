@@ -74,6 +74,8 @@
     "SectionSmartTools": "Intelligente Erfassung & OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Nicht gespeicherte Änderungen",
+    "SettingsSaved": "Gespeichert",
     "SettingsStartClean": "Sauber starten",
     "SettingsFileUnreadableReason": "Ihre Einstellungsdatei konnte nicht gelesen werden ({0}). Speichern ist zum Schutz pausiert.",
     "SettingsCloseConfirmTitle": "Nicht gespeicherte Änderungen verwerfen?",

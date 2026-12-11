@@ -74,6 +74,8 @@
     "SectionSmartTools": "Умный захват и OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Несохранённые изменения",
+    "SettingsSaved": "Сохранено",
     "SettingsStartClean": "Начать заново",
     "SettingsFileUnreadableReason": "Не удалось прочитать файл настроек ({0}). Сохранение приостановлено для его защиты.",
     "SettingsCloseConfirmTitle": "Отбросить несохранённые изменения?",

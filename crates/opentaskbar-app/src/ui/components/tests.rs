@@ -529,6 +529,30 @@ fn slider_step_mapping_is_monotonic_and_bounded() {
 }
 
 #[test]
+fn component_layer_font_literals_do_not_grow() {
+    // Source-level guard (the component layer is the one place typography must
+    // stay role-driven): bare `scaled_size(literal)` calls in the card/row
+    // components and the Settings render skeleton may only shrink. Page bodies
+    // still carry many literals; they are deliberately out of this baseline.
+    let cards = include_str!("cards.rs");
+    let render = include_str!("../settings/render.rs");
+    for (name, source, baseline) in [
+        ("components/cards.rs", cards, 3usize),
+        ("settings/render.rs", render, 6usize),
+    ] {
+        let count = source.matches("fonts::scaled_size(").count();
+        assert!(
+            count <= baseline,
+            "{name} has {count} bare scaled_size literals (baseline {baseline}); \
+             use a TypeRole instead of adding a literal"
+        );
+    }
+    assert!(cards.contains("TypeRole::SectionHeader"));
+    assert!(cards.contains("TypeRole::RowTitle"));
+    assert!(cards.contains("TypeRole::Metadata"));
+}
+
+#[test]
 fn button_size_metrics_preserve_exact_tiers_and_monotonic_scale() {
     let _font_lock = crate::design::fonts::lock_font_size();
     crate::design::fonts::set_font_size(13.0);

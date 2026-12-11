@@ -389,6 +389,9 @@ impl SettingsView {
             // must not wait for a failed Save attempt to appear.
             save_error: settings_unreadable
                 .map(|reason| loc::t_fmt("SettingsFileUnreadableReason", &[reason.kind()])),
+            saved_confirmation: false,
+            saved_confirmation_generation: 0,
+            saved_confirmation_task: None,
             settings_unreadable,
             installed_fonts,
             font_picker: SearchableDropdownState::new(),
@@ -1089,9 +1092,39 @@ impl SettingsView {
     /// model: edits reach disk only through the footer Save button (or an
     /// explicit immediate action), never on a debounce timer.
     pub(crate) fn auto_save(&mut self, cx: &mut Context<Self>) {
+        self.clear_saved_confirmation();
         self.widget_runtime.tick_timers(&self.settings);
         self.save_pending = true;
         cx.notify();
+    }
+
+    /// Hides the "Saved" footer confirmation and cancels its expiry timer.
+    /// Called on the next edit, so the confirmation never outlives the state
+    /// it describes.
+    fn clear_saved_confirmation(&mut self) {
+        self.saved_confirmation = false;
+        self.saved_confirmation_generation = self.saved_confirmation_generation.wrapping_add(1);
+        self.saved_confirmation_task = None;
+    }
+
+    /// Shows the "Saved" footer confirmation for a few seconds. The generation
+    /// guard keeps a stale timer from hiding a newer confirmation.
+    fn show_saved_confirmation(&mut self, cx: &mut Context<Self>) {
+        self.saved_confirmation_generation = self.saved_confirmation_generation.wrapping_add(1);
+        let generation = self.saved_confirmation_generation;
+        self.saved_confirmation = true;
+        self.saved_confirmation_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2500))
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if view.saved_confirmation_generation == generation {
+                    view.saved_confirmation = false;
+                    view.saved_confirmation_task = None;
+                    cx.notify();
+                }
+            });
+        }));
     }
 
     /// Applies one stepper press immediately and starts an accelerated repeat while
@@ -1322,6 +1355,13 @@ impl SettingsView {
         self.stepper_repeat_dirty = false;
         self.stepper_edit = None;
         self.save_pending = false;
+        self.clear_saved_confirmation();
+        // A stale save-error banner must not survive Cancel. The unreadable
+        // banner is the exception: it routes through `save_error` too, but
+        // saving stays blocked for the session, so it stays until Start clean.
+        if self.settings_unreadable.is_none() {
+            self.save_error = None;
+        }
         if self.settings != self.saved_settings {
             self.settings = self.saved_settings.clone();
             self.apply_reloaded_settings();
@@ -1411,6 +1451,7 @@ impl SettingsView {
                 let uri_enabled_changed = self.saved_settings.uri_protocol_enabled()
                     != self.settings.uri_protocol_enabled();
                 self.saved_settings = self.settings.clone();
+                self.show_saved_confirmation(cx);
                 if uri_enabled_changed {
                     self.sync_uri_registration_to_saved();
                 }
@@ -1451,6 +1492,7 @@ impl SettingsView {
             self.ensure_prayer_cities_loaded(cx);
         }
         self.save_error = None;
+        self.show_saved_confirmation(cx);
         if uri_enabled_changed {
             self.sync_uri_registration_to_saved();
         }

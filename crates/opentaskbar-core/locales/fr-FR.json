@@ -74,6 +74,8 @@
     "SectionSmartTools": "Capture intelligente et OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Modifications non enregistrées",
+    "SettingsSaved": "Enregistré",
     "SettingsStartClean": "Repartir de zéro",
     "SettingsFileUnreadableReason": "Votre fichier de paramètres est illisible ({0}). L'enregistrement est suspendu pour le protéger.",
     "SettingsCloseConfirmTitle": "Abandonner les modifications non enregistrées ?",

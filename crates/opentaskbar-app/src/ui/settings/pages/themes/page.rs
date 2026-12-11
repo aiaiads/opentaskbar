@@ -847,68 +847,29 @@ impl SettingsView {
                     .settings
                     .dynamic_island_background_hex()
                     .map(str::to_owned);
-                let has_island_color = island_color.is_some();
-                let swatch_rgba = island_color
-                    .as_deref()
-                    .and_then(parse_hex_color)
-                    .unwrap_or(t.border);
-                let color_hover = t.surface_hover;
-                let color_btn = div()
-                    .id("di-bg-color")
-                    .h(px(30.0))
-                    .px(px(9.0))
-                    .rounded(px(8.0))
-                    .bg(rgba(t.surface_muted))
-                    .border_1()
-                    .border_color(rgba(t.border))
-                    .flex()
-                    .items_center()
-                    .gap(px(7.0))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(rgba(color_hover)))
-                    .active(|s| s.opacity(0.86))
-                    .on_click(cx.listener(|this, _, _, cx| {
+                let color_btn = color_field(
+                    "di-bg-color",
+                    t,
+                    island_color.as_deref().and_then(parse_hex_color),
+                    island_color.unwrap_or_else(|| loc::t("Automatic")),
+                    None,
+                    false,
+                    cx.listener(|this, _, _, cx| {
                         this.open_brush_picker(BrushPickerTarget::DynamicIslandBackground, cx);
-                    }))
-                    .child(
-                        div()
-                            .w(px(16.0))
-                            .h(px(16.0))
-                            .rounded(px(4.0))
-                            .border_1()
-                            .border_color(rgba(t.border))
-                            .bg(rgba(swatch_rgba)),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(fonts::scaled_size(11.5)))
-                            .text_color(rgba(t.text_primary))
-                            .child(island_color.unwrap_or_else(|| loc::t("Automatic"))),
-                    );
+                    }),
+                    Some(cx.listener(|this, _, win, cx| {
+                        this.settings.dynamic_island_background_color = None;
+                        this.settings.dynamic_island_use_theme = true;
+                        this.apply_theme_change(Some(win), cx);
+                    })),
+                );
                 self.setting_row(
                     Some("DynamicIslandBackground"),
                     t,
                     Some("\u{E790}"),
                     loc::t("DynamicIslandBackground"),
                     Some(loc::t("DynamicIslandBackgroundDescription").into()),
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(color_btn)
-                        .when(has_island_color, |row| {
-                            row.child(compact_card_button(
-                                "di-bg-color-clear",
-                                t,
-                                "×",
-                                ButtonVariant::DangerSubtle,
-                                cx.listener(|this, _, win, cx| {
-                                    this.settings.dynamic_island_background_color = None;
-                                    this.settings.dynamic_island_use_theme = true;
-                                    this.apply_theme_change(Some(win), cx);
-                                }),
-                            ))
-                        }),
+                    color_btn,
                     SettingRowLayout::Inline,
                 )
             },
@@ -944,10 +905,6 @@ impl SettingsView {
                 3usize,
             ),
         ];
-        let repeat_entity = cx.entity().downgrade();
-        let end_repeat = move |_window: &mut gpui::Window, app: &mut gpui::App| {
-            let _ = repeat_entity.update(app, SettingsView::end_stepper_repeat);
-        };
         for (id, label, thickness, color, index) in border_surfaces {
             let read: std::rc::Rc<StepperRead> = std::rc::Rc::new(move |settings| {
                 let value = match index {
@@ -961,84 +918,31 @@ impl SettingsView {
             let write: std::rc::Rc<StepperWrite> = std::rc::Rc::new(move |settings, value| {
                 set_border_thickness(settings, index, f64::from(value) / 10.0);
             });
-            let step = hold_stepper(
-                SharedString::from(format!("{id}-minus")),
-                SharedString::from(format!("{id}-plus")),
+            let step = self.stepper_with_readout(
+                id,
                 t,
                 format!("{thickness:.1}"),
-                {
-                    let read = read.clone();
-                    let write = write.clone();
-                    cx.listener(move |this, kind, _, cx| {
-                        this.begin_stepper_repeat(
-                            0,
-                            80,
-                            5,
-                            *kind,
-                            -1,
-                            read.clone(),
-                            write.clone(),
-                            cx,
-                        );
-                    })
-                },
-                {
-                    let read = read.clone();
-                    let write = write.clone();
-                    cx.listener(move |this, kind, _, cx| {
-                        this.begin_stepper_repeat(
-                            0,
-                            80,
-                            5,
-                            *kind,
-                            1,
-                            read.clone(),
-                            write.clone(),
-                            cx,
-                        );
-                    })
-                },
-                end_repeat.clone(),
+                0,
+                80,
+                5,
+                read,
+                write,
+                cx,
             );
-            let has_custom_color = color.is_some();
-            let color_id = SharedString::from(format!("{id}-color"));
-            let swatch_rgba = color
-                .as_deref()
-                .and_then(parse_hex_color)
-                .unwrap_or(t.border);
-            let color_hover = t.surface_hover;
-            let color_btn = div()
-                .id(color_id)
-                .h(px(30.0))
-                .px(px(9.0))
-                .rounded(px(8.0))
-                .bg(rgba(t.surface_muted))
-                .border_1()
-                .border_color(rgba(t.border))
-                .flex()
-                .items_center()
-                .gap(px(7.0))
-                .cursor_pointer()
-                .hover(move |s| s.bg(rgba(color_hover)))
-                .active(|s| s.opacity(0.86))
-                .on_click(cx.listener(move |this, _, _, cx| {
+            let color_btn = color_field(
+                SharedString::from(format!("{id}-color")),
+                t,
+                color.as_deref().and_then(parse_hex_color),
+                color.unwrap_or_else(|| loc::t("Automatic")),
+                None,
+                false,
+                cx.listener(move |this, _, _, cx| {
                     this.edit_border_color(index, cx);
-                }))
-                .child(
-                    div()
-                        .w(px(16.0))
-                        .h(px(16.0))
-                        .rounded(px(4.0))
-                        .border_1()
-                        .border_color(rgba(t.border))
-                        .bg(rgba(swatch_rgba)),
-                )
-                .child(
-                    div()
-                        .text_size(px(fonts::scaled_size(11.5)))
-                        .text_color(rgba(t.text_primary))
-                        .child(color.unwrap_or_else(|| loc::t("Automatic"))),
-                );
+                }),
+                Some(cx.listener(move |this, _, win, cx| {
+                    this.reset_border_picker_color(index, win, cx);
+                })),
+            );
             let border_target = match index {
                 0 => "SurfaceBorderDock",
                 1 => "SurfaceBorderMenu",
@@ -1060,18 +964,7 @@ impl SettingsView {
                         .items_center()
                         .gap(px(6.0))
                         .child(step)
-                        .child(color_btn)
-                        .when(has_custom_color, |row| {
-                            row.child(compact_card_button(
-                                SharedString::from(format!("{id}-color-clear")),
-                                t,
-                                "×",
-                                ButtonVariant::DangerSubtle,
-                                cx.listener(move |this, _, win, cx| {
-                                    this.reset_border_picker_color(index, win, cx);
-                                }),
-                            ))
-                        }),
+                        .child(color_btn),
                     SettingRowLayout::Inline,
                 ),
             );

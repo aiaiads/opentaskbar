@@ -176,9 +176,7 @@ impl SettingsView {
                 .w_full()
                 .px(px(16.0))
                 .pb(px(8.0))
-                .text_size(px(11.0))
-                .text_color(rgba(t.text_secondary))
-                .child(status)
+                .child(status_banner(t, StatusBannerKind::Info, status, None))
                 .into_any_element(),
         ];
         if let Some(preview) = &self.backup_preview

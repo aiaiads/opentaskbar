@@ -74,6 +74,8 @@
     "SectionSmartTools": "Captura inteligente e OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Alterações não salvas",
+    "SettingsSaved": "Salvo",
     "SettingsStartClean": "Começar do zero",
     "SettingsFileUnreadableReason": "Não foi possível ler seu arquivo de configurações ({0}). O salvamento está pausado para protegê-lo.",
     "SettingsCloseConfirmTitle": "Descartar as alterações não salvas?",

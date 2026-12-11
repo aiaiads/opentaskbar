@@ -24,11 +24,6 @@ impl SettingsView {
         let auto_close_write: std::rc::Rc<StepperWrite> = std::rc::Rc::new(|settings, value| {
             settings.set_dynamic_island_auto_close_secs(value.clamp(0, 120) as u32);
         });
-        let repeat_entity = cx.entity().downgrade();
-        let end_repeat = move |_window: &mut gpui::Window, app: &mut gpui::App| {
-            let _ = repeat_entity.update(app, SettingsView::end_stepper_repeat);
-        };
-
         let di_disabled = !self.settings.dynamic_island_enable;
         vec![
             section_card(
@@ -190,44 +185,16 @@ impl SettingsView {
                             Some("\u{E916}"),
                             loc::t("DynamicIslandAutoClose"),
                             None,
-                            hold_stepper(
-                                "di-auto-close-minus",
-                                "di-auto-close-plus",
+                            self.stepper_with_readout(
+                                "di-auto-close",
                                 t,
                                 auto_close_label,
-                                {
-                                    let read = auto_close_read.clone();
-                                    let write = auto_close_write.clone();
-                                    cx.listener(move |this, kind, _, cx| {
-                                        this.begin_stepper_repeat(
-                                            0,
-                                            120,
-                                            2,
-                                            *kind,
-                                            -1,
-                                            read.clone(),
-                                            write.clone(),
-                                            cx,
-                                        );
-                                    })
-                                },
-                                {
-                                    let read = auto_close_read.clone();
-                                    let write = auto_close_write.clone();
-                                    cx.listener(move |this, kind, _, cx| {
-                                        this.begin_stepper_repeat(
-                                            0,
-                                            120,
-                                            2,
-                                            *kind,
-                                            1,
-                                            read.clone(),
-                                            write.clone(),
-                                            cx,
-                                        );
-                                    })
-                                },
-                                end_repeat,
+                                0,
+                                120,
+                                2,
+                                auto_close_read,
+                                auto_close_write,
+                                cx,
                             ),
                             SettingRowLayout::Inline,
                         ),
@@ -285,26 +252,20 @@ impl SettingsView {
                             Some("\u{E71E}"),
                             loc::t("DynamicIslandScale"),
                             None,
-                            live_slider(
+                            self.setting_slider(
                                 "di-scale",
                                 t,
                                 ((di_scale - 0.80) / 0.55).clamp(0.0, 1.0),
                                 12,
                                 loc::t_fmt("OpacityPercent", &[&di_scale_pct.to_string()]),
-                                |i| {
-                                    let entity = cx.entity().downgrade();
-                                    std::rc::Rc::new(move |_win, app| {
-                                        let _ = entity.update(app, |this, cx| {
-                                            let next = (0.80 + (i as f32) * 0.05).clamp(0.80, 1.35);
-                                            if (this.settings.dynamic_island_scale() - next).abs()
-                                                > 0.001
-                                            {
-                                                this.settings.set_dynamic_island_scale(next);
-                                                this.auto_save(cx);
-                                            }
-                                        });
-                                    })
+                                move |this, i, _, cx| {
+                                    let next = (0.80 + (i as f32) * 0.05).clamp(0.80, 1.35);
+                                    if (this.settings.dynamic_island_scale() - next).abs() > 0.001 {
+                                        this.settings.set_dynamic_island_scale(next);
+                                        this.auto_save(cx);
+                                    }
                                 },
+                                cx,
                             ),
                             SettingRowLayout::Inline,
                         ),

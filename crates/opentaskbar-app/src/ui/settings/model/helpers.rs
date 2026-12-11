@@ -1052,6 +1052,11 @@ pub struct SettingsView {
     /// and consumed once `ScrollAnchor::scroll_to` has been scheduled.
     pub scroll_anchor: Option<ScrollAnchor>,
     pub save_error: Option<String>,
+    /// Brief "Saved" footer confirmation after a successful save. Cleared on
+    /// the next edit (`auto_save`) or when its timer expires.
+    pub(crate) saved_confirmation: bool,
+    pub(crate) saved_confirmation_generation: u64,
+    pub(crate) saved_confirmation_task: Option<gpui::Task<()>>,
     /// Set when the settings file was rejected at load time. Saving would replace the
     /// recoverable original with defaults, so writes stay blocked until the user
     /// explicitly discards it with "Start clean".

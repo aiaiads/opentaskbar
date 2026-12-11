@@ -769,54 +769,49 @@ impl Render for SettingsView {
                     )
                     .child(
                         div()
-                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
                             .text_color(rgba(t.text_secondary))
                             .child(header_subtitle),
                     ),
             )
             .when_some(self.save_error.clone(), |panel, reason| {
-                panel.child(
-                    div()
-                        .px(inset)
-                        .py(px(8.0))
-                        .bg(rgba(t.destructive_soft))
-                        .text_color(rgba(t.destructive))
-                        .text_size(px(fonts::scaled_size(13.0)))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(loc::t_fmt(
-                            "SettingsSaveErrorWithReason",
-                            &[&loc::t("SettingsSaveError"), &reason],
-                        ))
-                        // A rejected file blocks saving for the session. The only way
-                        // out is an explicit decision that backs the original up.
-                        .when(self.settings_unreadable.is_some(), |bar| {
-                            bar.child(button(
-                                "btn-settings-start-clean",
-                                &t,
-                                loc::t("SettingsStartClean"),
-                                ButtonVariant::Secondary,
-                                cx.listener(|_this, _, _, cx| {
-                                    // Starting clean backs up and replaces the
-                                    // rejected file in one click, so confirm
-                                    // first (No is the default button).
-                                    let title = loc::t("SettingsStartCleanConfirmTitle");
-                                    let message = loc::t("SettingsStartCleanConfirmMessage");
-                                    run_modal_then(
-                                        cx,
-                                        move || prompt::confirm_replace(&title, &message),
-                                        move |this, confirmed, cx| {
-                                            if confirmed {
-                                                this.overwrite_rejected_settings(cx);
-                                            }
-                                        },
-                                    );
-                                }),
-                            ))
+                // A rejected file blocks saving for the session. The only way
+                // out is an explicit decision that backs the original up, so
+                // the banner carries the "Start clean" action while unreadable.
+                let action = self.settings_unreadable.is_some().then(|| {
+                    button(
+                        "btn-settings-start-clean",
+                        &t,
+                        loc::t("SettingsStartClean"),
+                        ButtonVariant::Secondary,
+                        cx.listener(|_this, _, _, cx| {
+                            // Starting clean backs up and replaces the
+                            // rejected file in one click, so confirm
+                            // first (No is the default button).
+                            let title = loc::t("SettingsStartCleanConfirmTitle");
+                            let message = loc::t("SettingsStartCleanConfirmMessage");
+                            run_modal_then(
+                                cx,
+                                move || prompt::confirm_replace(&title, &message),
+                                move |this, confirmed, cx| {
+                                    if confirmed {
+                                        this.overwrite_rejected_settings(cx);
+                                    }
+                                },
+                            );
                         }),
-                )
+                    )
+                    .into_any_element()
+                });
+                panel.child(div().w_full().px(inset).py(px(8.0)).child(status_banner(
+                    &t,
+                    StatusBannerKind::Error,
+                    loc::t_fmt(
+                        "SettingsSaveErrorWithReason",
+                        &[&loc::t("SettingsSaveError"), &reason],
+                    ),
+                    action,
+                )))
             })
             .child(scroll_wrap)
             .child(
@@ -831,6 +826,36 @@ impl Render for SettingsView {
                     .items_center()
                     .justify_end()
                     .gap(px(8.0))
+                    .child(div().flex_1())
+                    .when(settings_dirty, |bar| {
+                        bar.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .size(px(7.0))
+                                        .rounded(px(999.0))
+                                        .bg(rgba(t.warning))
+                                        .flex_shrink_0(),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
+                                        .text_color(rgba(t.text_secondary))
+                                        .child(loc::t("SettingsUnsavedChanges")),
+                                ),
+                        )
+                    })
+                    .when(!settings_dirty && self.saved_confirmation, |bar| {
+                        bar.child(
+                            div()
+                                .text_size(px(fonts::scaled_role_size(TypeRole::Caption)))
+                                .text_color(rgba(t.text_secondary))
+                                .child(loc::t("SettingsSaved")),
+                        )
+                    })
                     // Cancel reverts to the last saved baseline and stays in
                     // the window; it is disabled while there is nothing to
                     // revert. This in-window revert needs no confirmation;

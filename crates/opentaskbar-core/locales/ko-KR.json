@@ -74,6 +74,8 @@
     "SectionSmartTools": "스마트 캡처 및 OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "저장되지 않은 변경 사항",
+    "SettingsSaved": "저장됨",
     "SettingsStartClean": "처음부터 시작",
     "SettingsFileUnreadableReason": "설정 파일을 읽을 수 없습니다({0}). 보호를 위해 저장이 일시 중지되었습니다.",
     "SettingsCloseConfirmTitle": "저장하지 않은 변경 내용을 버릴까요?",

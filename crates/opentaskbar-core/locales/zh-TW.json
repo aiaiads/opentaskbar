@@ -74,6 +74,8 @@
     "SectionSmartTools": "智慧捕獲與 OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "未儲存的變更",
+    "SettingsSaved": "已儲存",
     "SettingsStartClean": "從零開始",
     "SettingsFileUnreadableReason": "無法讀取您的設定檔案（{0}）。為保護該檔案，儲存已暫停。",
     "SettingsCloseConfirmTitle": "要捨棄未儲存的變更嗎?",

@@ -74,6 +74,8 @@
     "SectionSmartTools": "Captura inteligente y OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Cambios sin guardar",
+    "SettingsSaved": "Guardado",
     "SettingsStartClean": "Empezar de cero",
     "SettingsFileUnreadableReason": "No se pudo leer tu archivo de configuración ({0}). El guardado está en pausa para protegerlo.",
     "SettingsCloseConfirmTitle": "¿Descartar los cambios sin guardar?",

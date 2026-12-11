@@ -74,6 +74,8 @@
     "SectionSmartTools": "Inteligentne przechwytywanie i OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Niezapisane zmiany",
+    "SettingsSaved": "Zapisano",
     "SettingsStartClean": "Zacznij od nowa",
     "SettingsFileUnreadableReason": "Nie można odczytać pliku ustawień ({0}). Zapis jest wstrzymany, aby go chronić.",
     "SettingsCloseConfirmTitle": "Odrzucić niezapisane zmiany?",

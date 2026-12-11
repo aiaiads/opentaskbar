@@ -121,6 +121,9 @@ fn typography_roles_match_the_figma_foundation_metrics() {
         (TypeRole::ChipPrimary, 13.0, 18.0, 600),
         (TypeRole::ChipSecondary, 11.0, 16.0, 400),
         (TypeRole::ChipNumeric, 14.0, 18.0, 600),
+        (TypeRole::SectionHeader, 13.0, 18.0, 600),
+        (TypeRole::RowTitle, 13.0, 18.0, 600),
+        (TypeRole::StatusText, 12.0, 16.0, 500),
     ];
 
     for (role, size, line, weight) in metrics {

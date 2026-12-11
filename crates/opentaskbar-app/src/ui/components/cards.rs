@@ -28,7 +28,9 @@ pub fn section_card(theme: &UiTheme, title: impl Into<SharedString>, rows: Vec<A
         .child(
             div()
                 .px(px(spacing::SM))
-                .text_size(px(fonts::scaled_size(13.0)))
+                .text_size(px(fonts::scaled_role_size(
+                    crate::design::tokens::TypeRole::SectionHeader,
+                )))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(theme.text_secondary))
                 .child(title.into()),
@@ -84,7 +86,9 @@ fn setting_row_labels(
             div()
                 .w_full()
                 .min_w_0()
-                .text_size(px(fonts::scaled_size(13.0)))
+                .text_size(px(fonts::scaled_role_size(
+                    crate::design::tokens::TypeRole::RowTitle,
+                )))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgba(theme.text_primary))
                 .overflow_hidden()
@@ -96,7 +100,9 @@ fn setting_row_labels(
                 .w_full()
                 .min_w_0()
                 .max_w(px(SETTING_DESCRIPTION_MAX_WIDTH))
-                .text_size(px(fonts::scaled_size(11.0)))
+                .text_size(px(fonts::scaled_role_size(
+                    crate::design::tokens::TypeRole::Metadata,
+                )))
                 .text_color(rgba(theme.text_secondary))
                 .child(desc),
         );
@@ -292,7 +298,9 @@ pub fn disabled_hint(
             .border_1()
             .border_color(rgba(theme.border))
             .bg(rgba(theme.surface_muted))
-            .text_size(px(fonts::scaled_size(11.0)))
+            .text_size(px(fonts::scaled_role_size(
+                crate::design::tokens::TypeRole::Metadata,
+            )))
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(rgba(theme.text_secondary))
             .cursor_pointer()
@@ -418,11 +426,151 @@ fn badge_pill(bg: u32, fg: u32, text: impl Into<SharedString>) -> Div {
         .py(px(2.0))
         .rounded(px(999.0))
         .bg(rgba(bg))
-        .text_size(px(fonts::scaled_size(11.0)))
+        .text_size(px(fonts::scaled_role_size(
+            crate::design::tokens::TypeRole::Metadata,
+        )))
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(rgba(fg))
         .flex_shrink_0()
         .child(text.into())
+}
+
+/// Semantic kind of a [`status_banner`]; the colours come from the theme tokens,
+/// never from the caller, so every status surface reads the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusBannerKind {
+    Error,
+    Warn,
+    Info,
+    Success,
+}
+
+impl StatusBannerKind {
+    fn colors(self, theme: &UiTheme) -> (u32, u32) {
+        match self {
+            Self::Error => (theme.destructive_soft, theme.destructive),
+            Self::Warn => (theme.warning_soft, theme.warning_fg),
+            Self::Info => (theme.surface_muted, theme.text_secondary),
+            Self::Success => (theme.accent_soft, theme.accent),
+        }
+    }
+}
+
+/// The one status surface for Settings: save errors, unreadable-file notices,
+/// card-local test results and plain status lines all render through here.
+/// `action` is an optional trailing control (for example "Start clean").
+pub fn status_banner(
+    theme: &UiTheme,
+    kind: StatusBannerKind,
+    message: impl Into<SharedString>,
+    action: Option<AnyElement>,
+) -> Div {
+    let (bg, fg) = kind.colors(theme);
+    let mut banner = div()
+        .w_full()
+        .px(px(10.0))
+        .py(px(6.0))
+        .rounded(px(7.0))
+        .bg(rgba(bg))
+        .text_size(px(fonts::scaled_role_size(
+            crate::design::tokens::TypeRole::StatusText,
+        )))
+        .text_color(rgba(fg))
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(spacing::LG))
+        .child(message.into());
+    if let Some(action) = action {
+        banner = banner.child(action);
+    }
+    banner
+}
+
+/// The one colour-picker trigger across Settings rows: a swatch chip showing the
+/// current colour (or the border colour when unset), its label, an optional
+/// right-aligned value, and — for custom colours — the same `×` clear button
+/// everywhere. `fill` stretches the trigger to its container (grid cells).
+#[allow(clippy::too_many_arguments)]
+pub fn color_field<F, G>(
+    id: impl Into<SharedString>,
+    theme: &UiTheme,
+    current: Option<u32>,
+    label: impl Into<SharedString>,
+    value: Option<SharedString>,
+    fill: bool,
+    on_open: F,
+    on_clear: Option<G>,
+) -> Div
+where
+    F: Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    G: Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+{
+    let id: SharedString = id.into();
+    let swatch_rgba = current.unwrap_or(theme.border);
+    let hover = theme.surface_hover;
+    let mut trigger = div()
+        .id(id.clone())
+        .h(px(30.0))
+        .px(px(9.0))
+        .rounded(px(spacing::LG))
+        .bg(rgba(theme.surface_muted))
+        .border_1()
+        .border_color(rgba(theme.border))
+        .flex()
+        .items_center()
+        .gap(px(7.0))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgba(hover)))
+        .active(|s| s.opacity(0.86))
+        .on_click(on_open)
+        .child(
+            div()
+                .w(px(16.0))
+                .h(px(16.0))
+                .rounded(px(spacing::SM))
+                .border_1()
+                .border_color(rgba(theme.border))
+                .bg(rgba(swatch_rgba)),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .text_size(px(fonts::scaled_size(11.5)))
+                .text_color(rgba(theme.text_primary))
+                .child(label.into()),
+        );
+    if fill {
+        trigger = trigger.w_full();
+    }
+    if let Some(value) = value {
+        trigger = trigger.child(
+            div()
+                .flex_1()
+                .flex()
+                .justify_end()
+                .text_size(px(fonts::scaled_role_size(
+                    crate::design::tokens::TypeRole::Caption,
+                )))
+                .text_color(rgba(theme.text_secondary))
+                .child(value),
+        );
+    }
+    let mut field = div().flex().items_center().gap(px(6.0));
+    if fill {
+        field = field.w_full();
+    }
+    field = field.child(trigger);
+    if let (Some(_), Some(on_clear)) = (current, on_clear) {
+        field = field.child(compact_card_button(
+            SharedString::from(format!("{id}-clear")),
+            theme,
+            "\u{00D7}",
+            ButtonVariant::DangerSubtle,
+            on_clear,
+        ));
+    }
+    field
 }
 
 #[cfg(test)]

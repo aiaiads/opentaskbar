@@ -233,29 +233,41 @@ impl SettingsView {
         );
         let (top_gap_min, top_gap_max, top_gap_step) =
             dock_top_gap_stepper_bounds(self.settings.dock_top_gap_unit);
-        let top_gap_value = self.number_stepper_with_suffix(
+        // Top gap is a slider like the bottom gap: both are the same "space
+        // from the screen edge" concept, so they share one control; only the
+        // unit dropdown above switches pixel/percent interpretation.
+        let top_gap_steps = ((top_gap_max - top_gap_min) / top_gap_step + 1) as usize;
+        let top_gap_current = match self.settings.dock_top_gap_unit {
+            DockGapUnit::Percent => self.settings.dock_top_gap_percent,
+            DockGapUnit::Pixels | DockGapUnit::Unknown => self.settings.dock_top_gap_pixels,
+        };
+        let top_gap_label = if self.settings.dock_top_gap_unit == DockGapUnit::Percent {
+            loc::t_fmt("Percent", &[&top_gap_current.to_string()])
+        } else {
+            loc::t_fmt("PixelsValue", &[&top_gap_current.to_string()])
+        };
+        let top_gap_value = self.setting_slider(
             "dock-top-gap-value",
             t,
-            match self.settings.dock_top_gap_unit {
-                DockGapUnit::Percent => self.settings.dock_top_gap_percent,
-                DockGapUnit::Pixels | DockGapUnit::Unknown => self.settings.dock_top_gap_pixels,
-            },
-            unit_suffix(self.settings.dock_top_gap_unit == DockGapUnit::Percent),
-            top_gap_min,
-            top_gap_max,
-            top_gap_step,
-            |s| {
-                if s.dock_top_gap_unit == DockGapUnit::Percent {
-                    s.dock_top_gap_percent
-                } else {
-                    s.dock_top_gap_pixels
-                }
-            },
-            |s, value| {
-                if s.dock_top_gap_unit == DockGapUnit::Percent {
-                    s.dock_top_gap_percent = value;
-                } else {
-                    s.dock_top_gap_pixels = value;
+            (top_gap_current - top_gap_min) as f32 / (top_gap_max - top_gap_min) as f32,
+            top_gap_steps,
+            top_gap_label,
+            move |this, i, _, cx| {
+                let next = top_gap_min + i as i32 * top_gap_step;
+                let changed = match this.settings.dock_top_gap_unit {
+                    DockGapUnit::Percent => this.settings.dock_top_gap_percent != next,
+                    DockGapUnit::Pixels | DockGapUnit::Unknown => {
+                        this.settings.dock_top_gap_pixels != next
+                    }
+                };
+                if changed {
+                    match this.settings.dock_top_gap_unit {
+                        DockGapUnit::Percent => this.settings.dock_top_gap_percent = next,
+                        DockGapUnit::Pixels | DockGapUnit::Unknown => {
+                            this.settings.dock_top_gap_pixels = next;
+                        }
+                    }
+                    this.live_save(cx);
                 }
             },
             cx,

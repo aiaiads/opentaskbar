@@ -74,6 +74,8 @@
     "SectionSmartTools": "Akıllı yakalama ve OCR",
     "SettingsSearchResultLocation": "{0} · {1}",
     "SettingsSaveErrorWithReason": "{0} — {1}",
+    "SettingsUnsavedChanges": "Kaydedilmemiş değişiklikler",
+    "SettingsSaved": "Kaydedildi",
     "SettingsStartClean": "Temiz başlat",
     "SettingsFileUnreadableReason": "Ayarlar dosyanız okunamadı ({0}). Korunması için kaydetme duraklatıldı.",
     "SettingsCloseConfirmTitle": "Kaydedilmemiş değişiklikler atılsın mı?",
