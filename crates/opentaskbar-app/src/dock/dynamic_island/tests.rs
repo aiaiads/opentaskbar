@@ -1948,6 +1948,76 @@ fn finance_widgets_participate_in_dynamic_island_order_and_details() {
     }
 }
 
+#[test]
+fn pack56_dev_analytics_widgets_exclude_ai_quota_and_build_compact_and_expanded_specs() {
+    let settings = DockSettings::default();
+    let mut runtime = crate::widgets::WidgetRuntime::with_settings(&settings);
+
+    for id in [
+        "dev_github_notifications",
+        "dev_github_activity",
+        "dev_github_overview",
+        "dev_linear",
+        "dev_supabase",
+        "dev_resend",
+        "dev_leetcode",
+        "dev_plausible",
+        "dev_datafast",
+        "dev_dub",
+        "gitstatus",
+        "githubactivity",
+    ] {
+        assert!(
+            is_dev_analytics_widget(id),
+            "{id} should be recognized as a Pack 5-6 Developer/Analytics widget"
+        );
+        let pill = runtime.island_chip_spec(id, &settings, true);
+        assert!(
+            matches!(
+                pill,
+                crate::dock::dcomp::WidgetChipSpec::IslandDevPill { .. }
+            ),
+            "{id} should build an IslandDevPill in compact island mode"
+        );
+        let detail = runtime.island_detail_spec(id, &settings);
+        assert!(
+            detail.dev.is_some(),
+            "{id} should build an IslandDevDetail in expanded island mode"
+        );
+    }
+
+    // Strict exclusion: AI quota widgets must never be treated as Pack 5-6 dev/analytics cards.
+    for ai_id in [
+        "aiusage_claude",
+        "aiusage_codex",
+        "aiusage_cursor",
+        "aiusage_copilot",
+        "aiusage_deepseek",
+        "aiusage_ollama",
+        "aiusage_kimi",
+        "aiusage_openrouter",
+        "aiusage_opencode",
+    ] {
+        assert!(
+            !is_dev_analytics_widget(ai_id),
+            "{ai_id} must be strictly excluded from Pack 5-6"
+        );
+        let detail = runtime.island_detail_spec(ai_id, &settings);
+        assert!(detail.dev.is_none(), "{ai_id} must not use IslandDevDetail");
+    }
+
+    let layout = island_dev_detail_layout(
+        440.0,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        DEV_EXPANDED_HEIGHT_DIPS,
+        DETAILS_BOTTOM_WITH_DOTS_DIPS,
+        2,
+    );
+    assert_eq!(layout.buttons.len(), 2);
+    assert!(layout.panel.2 - layout.panel.0 > 380.0);
+    assert!(layout.panel.3 - layout.panel.1 > 140.0);
+}
+
 mod finance_tests {
     use super::*;
     use crate::design::tokens::Rgba;

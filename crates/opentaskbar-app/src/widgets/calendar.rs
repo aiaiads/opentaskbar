@@ -788,6 +788,7 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
             stats: None,
             live: None,
             productivity: None,
+            dev: None,
         };
     }
 
@@ -806,5 +807,6 @@ pub(super) fn island(settings: &DockSettings) -> IslandDetailSpec {
         stats: None,
         live: None,
         productivity: None,
+        dev: None,
     }
 }

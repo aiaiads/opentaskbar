@@ -395,6 +395,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
             stats: None,
             live: None,
             productivity: None,
+            dev: None,
         };
     }
 
@@ -462,6 +463,7 @@ pub(crate) fn island(widget: FinanceWidget, settings: &DockSettings) -> IslandDe
         stats: None,
         live: None,
         productivity: None,
+        dev: None,
     }
 }
 

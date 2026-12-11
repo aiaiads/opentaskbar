@@ -206,6 +206,7 @@ impl WidgetRuntime {
                 stats: None,
                 live: None,
                 productivity: None,
+                dev: None,
             },
             rows,
         ))

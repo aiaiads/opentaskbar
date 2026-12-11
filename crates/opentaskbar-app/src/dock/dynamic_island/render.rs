@@ -552,6 +552,7 @@ impl DynamicIslandWindow {
                             Some("prayer") => CLOCK_EXPANDED_HEIGHT_DIPS,
                             Some("weather") => WEATHER_EXPANDED_HEIGHT_DIPS,
                             Some(id) if widgets::island_quotes::is_quote_page(id) => 344.0,
+                            Some(id) if is_dev_analytics_widget(id) => DEV_EXPANDED_HEIGHT_DIPS,
                             Some("twitch" | "kick" | "social_youtube") => {
                                 island_live_expanded_height(
                                     self.width_dips,
@@ -988,8 +989,13 @@ impl DynamicIslandWindow {
         self.island.expanded && self.is_media_page_active()
     }
 
-    /// True while an expanded detail card (Media, Clock, or Weather) owns its own
-    /// full header content and hides the compact header chip to avoid duplication.
+    pub(crate) fn is_dev_page_active(&self) -> bool {
+        self.current_widget_id()
+            .is_some_and(is_dev_analytics_widget)
+    }
+
+    /// True while an expanded detail card (Media, Clock, Weather, Prayer, or Dev/Analytics)
+    /// owns its own full header content and hides the compact header chip to avoid duplication.
     pub(crate) fn unified_detail_expanded(&self) -> bool {
         self.island.expanded
             && (self.is_media_page_active()
@@ -1000,7 +1006,8 @@ impl DynamicIslandWindow {
                     .current_widget_id()
                     .is_some_and(widgets::island_quotes::is_quote_page)
                 || self.is_live_page_active()
-                || self.is_productivity_page_active())
+                || self.is_productivity_page_active()
+                || self.is_dev_page_active())
     }
 
     /// True while the active page is a Twitch, Kick or YouTube live card in Full presentation.
@@ -2081,6 +2088,14 @@ impl DynamicIslandWindow {
                     WEATHER_EXPANDED_HEIGHT_DIPS,
                     bottom_inset,
                     weather_detail.as_ref().map_or(0, |w| w.forecast.len()),
+                )
+            } else if spec.dev.is_some() {
+                island_dev_detail_layout(
+                    self.width_dips,
+                    MEDIA_EXPANDED_HEADER_DIPS,
+                    DEV_EXPANDED_HEIGHT_DIPS,
+                    bottom_inset,
+                    spec.actions.len().min(3) + usize::from(open_full),
                 )
             } else {
                 island_detail_layout_with_bottom_inset(

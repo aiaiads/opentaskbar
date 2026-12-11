@@ -576,6 +576,17 @@ pub enum WidgetChipSpec {
         secondary: String,
         has_meeting_link: bool,
     },
+    /// Clean 48px-style Dynamic Island compact pill for Developer & Analytics widgets:
+    /// left-aligned monochrome vector mark + pure tabular data, zero filler or chevrons.
+    IslandDevPill {
+        icon: crate::widgets::IslandDevIcon,
+        primary: String,
+        secondary: Option<String>,
+        secondary_positive: bool,
+        primary_mono: bool,
+        progress: Option<f32>,
+        heatmap_strip: Option<[u8; 14]>,
+    },
 }
 
 pub type AiQuotaRow = (String, Option<f32>, Rgb, String);
@@ -1215,6 +1226,15 @@ impl WidgetChipSpec {
                 let mut rows = vec![line("WidgetCalendar", primary.clone())];
                 if !secondary.is_empty() {
                     rows.push(line("WidgetDetailDetail", secondary.clone()));
+                }
+                rows
+            }
+            Self::IslandDevPill {
+                primary, secondary, ..
+            } => {
+                let mut rows = vec![line("WidgetCategoryDeveloper", primary.clone())];
+                if let Some(sec) = secondary.as_ref().filter(|s| !s.is_empty()) {
+                    rows.push(line("WidgetDetailDetail", sec.clone()));
                 }
                 rows
             }

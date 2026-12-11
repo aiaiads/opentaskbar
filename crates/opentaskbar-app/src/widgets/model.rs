@@ -72,6 +72,87 @@ pub struct IslandStatsDetail {
     pub process_status_message: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandDevIcon {
+    GitHub,
+    PullRequest,
+    Issue,
+    Star,
+    GitBranch,
+    Linear,
+    Supabase,
+    Resend,
+    LeetCode,
+    Plausible,
+    DataFast,
+    Dub,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandDevBadgeTone {
+    Open,
+    Merged,
+    Closed,
+    Neutral,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandDevListItem {
+    pub is_pr: bool,
+    pub title: String,
+    pub number: String,
+    pub badge: String,
+    pub tone: IslandDevBadgeTone,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IslandDevStatCell {
+    pub value: String,
+    pub label: String,
+    pub accent_positive: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum IslandDevBody {
+    /// GitHub PR & Issues list (`dev_github_notifications`).
+    GitHubList {
+        items: Vec<IslandDevListItem>,
+        empty_message: Option<String>,
+    },
+    /// GitHub Contributions heatmap (`dev_github_activity`): 7 rows x N cols, 2px gap, 2px radius.
+    Heatmap {
+        cells: Vec<u8>,
+        less_label: String,
+        more_label: String,
+    },
+    /// GitHub Stars (`dev_github_overview`): star count + delta on top, area/line chart below.
+    StarsChart {
+        total_stars: String,
+        delta_text: Option<String>,
+        delta_positive: bool,
+        points: Vec<f32>,
+    },
+    /// Clean minimal stat grid (Linear, Supabase, Resend, LeetCode, GitStatus, GitHubActivity, Analytics).
+    StatGrid {
+        columns: u8,
+        boxed: bool,
+        cells: Vec<IslandDevStatCell>,
+        /// Optional quota/progress bar below the stat grid (e.g. Resend).
+        progress: Option<(f32, String)>,
+        /// Optional line sparkline below the stat grid (e.g. Plausible / DataFast / Dub).
+        sparkline: Option<Vec<f32>>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct IslandDevDetail {
+    pub icon: IslandDevIcon,
+    pub title: String,
+    pub meta: String,
+    pub meta_positive: bool,
+    pub body: IslandDevBody,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct IslandDetailSpec {
     pub widget_id: String,
@@ -86,6 +167,7 @@ pub struct IslandDetailSpec {
     pub live: Option<IslandLiveDetail>,
     /// Dedicated card of the productivity widgets (World Clock, notes, clips, Keep Awake).
     pub productivity: Option<super::island_productivity::ProductivityDetail>,
+    pub dev: Option<IslandDevDetail>,
 }
 
 pub struct AudioDetailCache {

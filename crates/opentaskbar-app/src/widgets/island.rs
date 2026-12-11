@@ -668,6 +668,7 @@ impl WidgetRuntime {
             stats: None,
             live: None,
             productivity: None,
+            dev: None,
         }
     }
 
@@ -790,6 +791,85 @@ impl WidgetRuntime {
             ]
         };
 
+        let dev_icon = match analytics.id {
+            "dev_plausible" => IslandDevIcon::Plausible,
+            "dev_datafast" => IslandDevIcon::DataFast,
+            _ => IslandDevIcon::Dub,
+        };
+        let trend_text = snap
+            .primary_count
+            .and_then(|_| snap.trend_pct.and_then(telemetry::format_trend_pct));
+        let trend_positive = snap
+            .primary_count
+            .and_then(|_| telemetry::trend_is_positive(snap.trend_pct))
+            .unwrap_or(false);
+        let dev_meta = match &trend_text {
+            Some(trend) => format!("{trend} · {period}"),
+            None => period.clone(),
+        };
+        let dev_cells = if let Some(count) = snap.primary_count {
+            let mut cells = vec![IslandDevStatCell {
+                value: telemetry::format_exact_count(count),
+                label: metric.clone(),
+                accent_positive: false,
+            }];
+            if let Some(secondary) = snap.secondary_count {
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(secondary),
+                    label: loc::t("AnalyticsPageviews"),
+                    accent_positive: false,
+                });
+            } else if !snap.daily.is_empty() {
+                let sum: u64 = snap.daily.iter().map(|p| p.count).sum();
+                let avg = sum / snap.daily.len() as u64;
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(avg),
+                    label: loc::t("AnalyticsDailyAverage"),
+                    accent_positive: false,
+                });
+            }
+            if let Some(peak) = snap.daily.iter().map(|p| p.count).max() {
+                cells.push(IslandDevStatCell {
+                    value: telemetry::format_exact_count(peak),
+                    label: loc::t("AnalyticsPeakDay"),
+                    accent_positive: false,
+                });
+            }
+            cells
+        } else {
+            vec![IslandDevStatCell {
+                value: rows
+                    .first()
+                    .map_or_else(|| "—".to_owned(), |r| r.value.clone()),
+                label: loc::t("WidgetDetailStatus"),
+                accent_positive: false,
+            }]
+        };
+        let sparkline = if snap.daily.len() >= 2 {
+            let max_v = snap.daily.iter().map(|p| p.count).max().unwrap_or(1).max(1) as f32;
+            Some(
+                snap.daily
+                    .iter()
+                    .map(|p| (p.count as f32 / max_v).clamp(0.0, 1.0))
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        let dev = IslandDevDetail {
+            icon: dev_icon,
+            title: analytics.name.to_owned(),
+            meta: dev_meta,
+            meta_positive: trend_positive,
+            body: IslandDevBody::StatGrid {
+                columns: dev_cells.len().clamp(1, 3) as u8,
+                boxed: false,
+                cells: dev_cells,
+                progress: None,
+                sparkline,
+            },
+        };
+
         IslandDetailSpec {
             widget_id: analytics.id.to_owned(),
             title: widget_name(analytics.id),
@@ -801,6 +881,7 @@ impl WidgetRuntime {
             stats: None,
             live: None,
             productivity: None,
+            dev: Some(dev),
         }
     }
 
@@ -860,6 +941,7 @@ impl WidgetRuntime {
             stats: None,
             live: None,
             productivity: None,
+            dev: None,
         };
 
         if canonical == "calendar" {
@@ -1116,8 +1198,8 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                if let Some(commit_sha) = display.last_commit_sha {
-                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha, None));
+                if let Some(commit_sha) = &display.last_commit_sha {
+                    rows.push(row(loc::t("GitStatusLastCommit"), commit_sha.clone(), None));
                 }
                 if let Some(subject) = display.last_commit_subject {
                     rows.push(row(loc::t("GitStatusCommitSubject"), subject, None));
@@ -1129,15 +1211,62 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                make_spec(
-                    headline,
+                let mut spec = make_spec(
+                    headline.clone(),
                     display
                         .repository_name
                         .clone()
                         .unwrap_or_else(|| loc::t(display.state_key)),
                     rows,
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
+                );
+                let mut cells = Vec::new();
+                if let Some(changed_files) = display.changed_files {
+                    cells.push(IslandDevStatCell {
+                        value: if changed_files == 0 {
+                            loc::t("GitStatusClean")
+                        } else {
+                            loc::t_fmt("GitStatusChangedFiles", &[&changed_files.to_string()])
+                        },
+                        label: loc::t("GitStatusChanges"),
+                        accent_positive: changed_files == 0,
+                    });
+                }
+                if let (Some(ahead), Some(behind)) = (display.ahead, display.behind) {
+                    cells.push(IslandDevStatCell {
+                        value: format!("↑{ahead} · ↓{behind}"),
+                        label: loc::t("GitStatusSync"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(commit_sha) = &display.last_commit_sha {
+                    cells.push(IslandDevStatCell {
+                        value: commit_sha.clone(),
+                        label: loc::t("GitStatusLastCommit"),
+                        accent_positive: false,
+                    });
+                }
+                if cells.is_empty() {
+                    cells.push(IslandDevStatCell {
+                        value: loc::t(display.state_key),
+                        label: loc::t("WidgetDetailState"),
+                        accent_positive: false,
+                    });
+                }
+                spec.dev = Some(IslandDevDetail {
+                    icon: IslandDevIcon::GitBranch,
+                    title: headline,
+                    meta: display.repository_name.clone().unwrap_or_default(),
+                    meta_positive: false,
+                    body: IslandDevBody::StatGrid {
+                        columns: cells.len().clamp(1, 3) as u8,
+                        boxed: false,
+                        cells,
+                        progress: None,
+                        sparkline: None,
+                    },
+                });
+                spec
             }
             "githubactivity" => {
                 let display = github_activity_display_from_shared(&self.github_activity);
@@ -1184,12 +1313,64 @@ impl WidgetRuntime {
                         None,
                     ));
                 }
-                make_spec(
-                    headline,
+                let mut spec = make_spec(
+                    headline.clone(),
                     loc::t("WidgetGitHubActivity"),
                     rows,
                     vec![act("refresh", loc::t("AiUsageRefresh"), true)],
-                )
+                );
+                let mut cells = Vec::new();
+                if let Some(count) = display.open_pull_requests {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityPullRequests"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(count) = display.open_issues {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityIssues"),
+                        accent_positive: false,
+                    });
+                }
+                if let Some(count) = display.reviews_requested {
+                    cells.push(IslandDevStatCell {
+                        value: count.to_string(),
+                        label: loc::t("GitHubActivityReviews"),
+                        accent_positive: false,
+                    });
+                }
+                if cells.is_empty() {
+                    cells.push(IslandDevStatCell {
+                        value: loc::t(display.state_key),
+                        label: loc::t("WidgetDetailState"),
+                        accent_positive: false,
+                    });
+                }
+                let workflow_meta = display
+                    .latest_workflow
+                    .as_ref()
+                    .map(|wf| loc::t(wf.status_key))
+                    .unwrap_or_default();
+                let workflow_ok = display
+                    .latest_workflow
+                    .as_ref()
+                    .is_some_and(|wf| wf.status_key == "GitHubActivityWorkflowPassed");
+                spec.dev = Some(IslandDevDetail {
+                    icon: IslandDevIcon::GitHub,
+                    title: headline,
+                    meta: workflow_meta,
+                    meta_positive: workflow_ok,
+                    body: IslandDevBody::StatGrid {
+                        columns: cells.len().clamp(1, 3) as u8,
+                        boxed: false,
+                        cells,
+                        progress: None,
+                        sparkline: None,
+                    },
+                });
+                spec
             }
             "email" => {
                 let display = email_activity_display_from_shared(&self.email_activity);

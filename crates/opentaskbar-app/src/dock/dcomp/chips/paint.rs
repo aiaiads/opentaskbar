@@ -20,6 +20,33 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
 };
 
+/// Native Direct2D vector path for Developer & Analytics Dynamic Island marks.
+pub(crate) fn island_dev_icon_path(icon: crate::widgets::IslandDevIcon) -> &'static str {
+    use crate::widgets::IslandDevIcon as Icon;
+    match icon {
+        Icon::GitHub => design::brand_paths::brand_path_data("dev_github_notifications")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::PullRequest => design::brand_paths::GITHUB_PR_PATH,
+        Icon::Issue => design::brand_paths::GITHUB_ISSUE_PATH,
+        Icon::Star => design::brand_paths::GITHUB_STAR_PATH,
+        Icon::GitBranch => design::brand_paths::GIT_BRANCH_PATH,
+        Icon::Linear => design::brand_paths::brand_path_data("dev_linear")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::Supabase => design::brand_paths::brand_path_data("dev_supabase")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::Resend => design::brand_paths::brand_path_data("dev_resend")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::LeetCode => design::brand_paths::brand_path_data("dev_leetcode")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::Plausible => design::brand_paths::brand_path_data("dev_plausible")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::DataFast => design::brand_paths::brand_path_data("dev_datafast")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+        Icon::Dub => design::brand_paths::brand_path_data("dev_dub")
+            .unwrap_or(design::brand_paths::GITHUB_PR_PATH),
+    }
+}
+
 const VERTICAL_WIDGET_ICON_CENTER_X_OFFSET_DIPS: f32 = -1.0;
 const VERTICAL_WIDGET_ICON_CENTER_Y_DIPS: f32 = 16.0;
 
@@ -405,6 +432,9 @@ fn vertical_widget_summary(
             || (unavailable(), String::new(), None),
             |(label, value)| (value.clone(), label.clone(), None),
         ),
+        WidgetChipSpec::IslandDevPill {
+            primary, secondary, ..
+        } => (primary.clone(), secondary.clone().unwrap_or_default(), None),
         WidgetChipSpec::Markets {
             available,
             symbol,
@@ -4588,6 +4618,161 @@ impl DcompEngine {
                             dc.FillRoundedRectangle(
                                 &rrect(x, y, x + cell, y + cell, cr),
                                 &brushes[level],
+                            );
+                        }
+                    }
+                }
+                WidgetChipSpec::IslandDevPill {
+                    icon,
+                    primary,
+                    secondary,
+                    secondary_positive,
+                    primary_mono: _,
+                    progress,
+                    heatmap_strip,
+                } => {
+                    draw_card(border_rgb)?;
+                    let pad = 10.0_f32;
+                    let right = (width_dips - pad).max(pad + 20.0);
+                    let fmt_sec_r =
+                        self.cached_text_format(design::fonts::scaled_size(11.5), false, 2)?;
+                    if let Some(strip) = heatmap_strip {
+                        // Katkılar compact pill: single-row 2px-gap green heatmap strip + tabular streak.
+                        let text_w = measure_text_w(primary, &fmt_11_b_r).clamp(28.0, 64.0);
+                        let strip_right = (right - text_w - 8.0).max(pad + 20.0);
+                        let avail_w = (strip_right - pad).max(14.0);
+                        let count = strip.len();
+                        let gap = 2.0_f32;
+                        let cell = ((avail_w - gap * (count as f32 - 1.0)) / count as f32)
+                            .clamp(4.0, 9.0);
+                        let cell_y = cy - cell * 0.5;
+                        let palette = design::HeatmapPalette::GitHubGreen;
+                        let mut brushes = Vec::with_capacity(5);
+                        for level in 0..=4u8 {
+                            let (rgb, alpha) = palette.level_rgba(level, is_dark);
+                            brushes.push(dc.CreateSolidColorBrush(
+                                &color_rgba(rgb.0, rgb.1, rgb.2, alpha),
+                                None,
+                            )?);
+                        }
+                        for (i, &raw) in strip.iter().enumerate() {
+                            let x = pad + i as f32 * (cell + gap);
+                            if x + cell > strip_right + 0.5 {
+                                break;
+                            }
+                            let level = usize::from(raw.min(4));
+                            dc.FillRoundedRectangle(
+                                &rrect(x, cell_y, x + cell, cell_y + cell, 2.0),
+                                &brushes[level],
+                            );
+                        }
+                        draw_text(
+                            primary,
+                            &fmt_11_b_r,
+                            rect(strip_right + 4.0, 0.0, right, height_dips),
+                            &p_brush,
+                        );
+                    } else {
+                        // Monochrome 15px vector mark + bold primary + optional thin 2px progress bar + pure secondary.
+                        let mark_sz = 15.0_f32;
+                        let _ = design::brand_paths::draw_path_data_logo(
+                            &self.d2d_factory,
+                            dc,
+                            island_dev_icon_path(*icon),
+                            rect(
+                                pad,
+                                cy - mark_sz * 0.5,
+                                pad + mark_sz,
+                                cy + mark_sz * 0.5,
+                            ),
+                            pal.text_secondary,
+                            0.92,
+                        );
+                        let tx = pad + mark_sz + 8.0;
+                        if let Some(sec) = secondary.as_deref().filter(|s| !s.is_empty()) {
+                            let sec_fmt = if *secondary_positive {
+                                &fmt_11_b_r
+                            } else {
+                                &fmt_sec_r
+                            };
+                            let sec_w = measure_text_w(sec, sec_fmt).clamp(18.0, width_dips * 0.48);
+                            let sec_left = (right - sec_w - 2.0).max(tx + 24.0);
+                            if let Some(ratio) = progress {
+                                let pri_w =
+                                    measure_text_w(primary, &fmt_12_b_l).clamp(24.0, 68.0);
+                                let bar_l = tx + pri_w + 8.0;
+                                let bar_r = sec_left - 8.0;
+                                draw_text(
+                                    primary,
+                                    &fmt_12_b_l,
+                                    rect(tx, 0.0, (bar_l - 4.0).max(tx + 12.0), height_dips),
+                                    &p_brush,
+                                );
+                                if bar_r - bar_l >= 16.0 {
+                                    let bar_y = cy - 1.0;
+                                    let track_brush = dc.CreateSolidColorBrush(
+                                        &color_rgba(pal.hover.0, pal.hover.1, pal.hover.2, 0.9),
+                                        None,
+                                    )?;
+                                    let fill_brush = dc.CreateSolidColorBrush(
+                                        &color_rgba(
+                                            pal.text_secondary.0,
+                                            pal.text_secondary.1,
+                                            pal.text_secondary.2,
+                                            0.9,
+                                        ),
+                                        None,
+                                    )?;
+                                    dc.FillRoundedRectangle(
+                                        &rrect(bar_l, bar_y, bar_r, bar_y + 2.0, 1.0),
+                                        &track_brush,
+                                    );
+                                    let fill_w = (bar_r - bar_l) * ratio.clamp(0.0, 1.0);
+                                    if fill_w > 0.5 {
+                                        dc.FillRoundedRectangle(
+                                            &rrect(bar_l, bar_y, bar_l + fill_w, bar_y + 2.0, 1.0),
+                                            &fill_brush,
+                                        );
+                                    }
+                                }
+                            } else {
+                                draw_text(
+                                    primary,
+                                    &fmt_12_b_l,
+                                    rect(tx, 0.0, (sec_left - 6.0).max(tx + 12.0), height_dips),
+                                    &p_brush,
+                                );
+                            }
+                            if *secondary_positive {
+                                let ok_brush = dc.CreateSolidColorBrush(
+                                    &color_rgba(
+                                        pal.success.0,
+                                        pal.success.1,
+                                        pal.success.2,
+                                        0.96,
+                                    ),
+                                    None,
+                                )?;
+                                draw_text(
+                                    sec,
+                                    sec_fmt,
+                                    rect(sec_left, 0.0, right, height_dips),
+                                    &ok_brush,
+                                );
+                            } else {
+                                draw_text(
+                                    sec,
+                                    sec_fmt,
+                                    rect(sec_left, 0.0, right, height_dips),
+                                    &s_brush,
+                                );
+                            }
+                        } else {
+                            draw_text(
+                                primary,
+                                &fmt_12_b_l,
+                                rect(tx, 0.0, right, height_dips),
+                                &p_brush,
                             );
                         }
                     }

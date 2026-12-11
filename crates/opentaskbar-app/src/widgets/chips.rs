@@ -251,20 +251,101 @@ impl WidgetRuntime {
         }
     }
 
-    pub(crate) fn island_chip_spec(
+    /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
+    /// Dynamic Island compact (minimized) pill spec: uses clean monochrome vector
+    /// marks and pure tabular data for Developer & Analytics widgets, and delegates
+    /// all other widgets to [`Self::chip_spec`].
+    pub fn island_chip_spec(
         &self,
         id: &str,
         settings: &DockSettings,
         is_dark: bool,
     ) -> WidgetChipSpec {
-        match canonical_widget_id(id) {
+        if let Some(widget) = telemetry::DeveloperWidget::from_id(id) {
+            return super::developer::island_chip(widget, settings);
+        }
+        let canonical = canonical_widget_id(id);
+        if let Some(analytics) = telemetry::analytics_provider_meta(canonical) {
+            let snap = self
+                .analytics
+                .lock()
+                .ok()
+                .map(|cache| cache.snapshot(analytics.id))
+                .unwrap_or_default();
+            let value_text = match snap.primary_count {
+                Some(count) => telemetry::format_compact_count(count),
+                None if snap.loading => "…".to_owned(),
+                None => "—".to_owned(),
+            };
+            let icon = match analytics.id {
+                "dev_plausible" => IslandDevIcon::Plausible,
+                "dev_datafast" => IslandDevIcon::DataFast,
+                _ => IslandDevIcon::Dub,
+            };
+            return WidgetChipSpec::IslandDevPill {
+                icon,
+                primary: analytics.short.to_owned(),
+                secondary: Some(value_text),
+                secondary_positive: false,
+                primary_mono: false,
+                progress: None,
+                heatmap_strip: None,
+            };
+        }
+        match canonical {
+            "gitstatus" => {
+                let display = git_status_display_from_shared(&self.git_status);
+                let primary = display
+                    .branch
+                    .clone()
+                    .or_else(|| display.repository_name.clone())
+                    .unwrap_or_else(|| loc::t("WidgetGitStatus"));
+                let secondary = display.changed_files.map(|changed| {
+                    if changed == 0 {
+                        loc::t("GitStatusClean")
+                    } else {
+                        loc::t_fmt("GitStatusChangedFiles", &[&changed.to_string()])
+                    }
+                });
+                WidgetChipSpec::IslandDevPill {
+                    icon: IslandDevIcon::GitBranch,
+                    primary,
+                    secondary,
+                    secondary_positive: false,
+                    primary_mono: true,
+                    progress: None,
+                    heatmap_strip: None,
+                }
+            }
+            "githubactivity" => {
+                let display = github_activity_display_from_shared(&self.github_activity);
+                let primary = display
+                    .open_pull_requests
+                    .map(|count| format::compact_count(u64::from(count)))
+                    .or_else(|| {
+                        display
+                            .repository
+                            .as_deref()
+                            .and_then(|repo| repo.rsplit('/').next())
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_else(|| "—".to_owned());
+                WidgetChipSpec::IslandDevPill {
+                    icon: IslandDevIcon::PullRequest,
+                    primary,
+                    secondary: None,
+                    secondary_positive: false,
+                    primary_mono: false,
+                    progress: None,
+                    heatmap_strip: None,
+                }
+            }
             "crypto" => self.crypto_chip(settings, true),
             "markets" => self.chip_spec("stockmarket", settings, is_dark),
             _ => self.chip_spec(id, settings, is_dark),
         }
     }
 
-    /// Builds the exact reference 1-to-1 `WidgetChipSpec` rendered onto the dock pill.
     pub fn chip_spec(&self, id: &str, settings: &DockSettings, is_dark: bool) -> WidgetChipSpec {
         let pal = design::active_palette(is_dark);
         if id.eq_ignore_ascii_case("calendar") {
