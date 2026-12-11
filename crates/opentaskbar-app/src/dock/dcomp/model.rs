@@ -496,6 +496,8 @@ pub enum WidgetChipSpec {
         live_count: u16,
         configured: bool,
         label: String,
+        /// Live primary channel shown by the island pill (avatar, name, viewers).
+        live: Option<crate::widgets::LiveChannelPill>,
     },
     /// Analytics widget chip (Plausible, DataFast, Dub):
     /// `[Brand Logo] | [Provider · Period / Count + Trend %]` (e.g. `8.2K +16%`)
@@ -517,6 +519,8 @@ pub enum WidgetChipSpec {
         label: String,
         value_text: String,
         configured: bool,
+        /// Matched YouTube playback shown by the island pill (progress + elapsed).
+        playback: Option<crate::widgets::VideoPlaybackPill>,
     },
     /// Kick: brand mark (neon/forest green while live, muted offline) + live viewers / followers / live count.
     Kick {
@@ -525,6 +529,8 @@ pub enum WidgetChipSpec {
         channel_count: u16,
         primary_viewers: u64,
         primary_followers: Option<u64>,
+        /// Live primary channel shown by the island pill (avatar, name, viewers).
+        live: Option<crate::widgets::LiveChannelPill>,
     },
     /// Clean borderless icon + two-line helper (Stacks, Groups)
     Simple {
@@ -1101,6 +1107,7 @@ impl WidgetChipSpec {
                 live_count,
                 configured,
                 label,
+                ..
             } => {
                 let status = if !*configured {
                     loc::t("TwitchUnconfigured")
@@ -1139,6 +1146,7 @@ impl WidgetChipSpec {
                 channel_count,
                 primary_viewers,
                 primary_followers,
+                ..
             } => {
                 let status = if !*configured {
                     loc::t("KickUnconfigured")

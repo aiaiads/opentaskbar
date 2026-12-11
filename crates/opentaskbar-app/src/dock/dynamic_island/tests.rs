@@ -2108,3 +2108,83 @@ fn island_chips_render_idle_without_hover_or_press_background() {
         "Dynamic Island widget chips must not paint a hover background overlay"
     );
 }
+
+#[test]
+fn live_card_layout_stacks_a_16_9_preview_above_the_channel_timeline_and_link() {
+    let inset = island_geo::DETAILS_PADDING_BOTTOM_DIPS;
+    let total = island_live_expanded_height(FIXED_WIDTH_DIPS, inset);
+    let layout = island_live_detail_layout(
+        FIXED_WIDTH_DIPS,
+        MEDIA_EXPANDED_HEADER_DIPS,
+        total,
+        inset,
+        true,
+        1,
+    );
+    let live = layout.live.as_ref().expect("live layout");
+    let inside = |r: DipRect| {
+        r.0 >= layout.panel.0
+            && r.2 <= layout.panel.2
+            && r.1 >= layout.panel.1
+            && r.3 <= layout.panel.3
+    };
+
+    let (tw, th) = (
+        live.thumbnail.2 - live.thumbnail.0,
+        live.thumbnail.3 - live.thumbnail.1,
+    );
+    assert!((tw / th - 16.0 / 9.0).abs() < 1e-3, "preview is {tw}x{th}");
+    // Avatar is a square directly left of the channel name, meta on the right.
+    let avatar = live.avatar;
+    assert!(((avatar.2 - avatar.0) - (avatar.3 - avatar.1)).abs() < 1e-3);
+    assert!(avatar.2 < live.channel.0 && live.channel.2 <= live.meta.0);
+    // Vertical order: preview, channel row, title, bar, times, footer.
+    assert!(live.thumbnail.3 < avatar.1);
+    assert!(avatar.3 <= live.title.1);
+    assert!(live.title.3 <= live.progress_bar.1);
+    assert!(live.progress_bar.3 <= live.elapsed_label.1);
+    assert!(live.elapsed_label.3 <= live.eyebrow.1);
+    // The link is the only control and shares the footer row with the eyebrow.
+    assert_eq!(layout.buttons.len(), 1);
+    let link = layout.buttons[0];
+    assert!((link.1 - live.eyebrow.1).abs() < 1e-3 && link.0 > live.eyebrow.2);
+    for rect in [
+        live.thumbnail,
+        avatar,
+        live.channel,
+        live.meta,
+        live.title,
+        live.progress_bar,
+        live.eyebrow,
+        link,
+    ] {
+        assert!(inside(rect), "{rect:?} escapes {:?}", layout.panel);
+    }
+    // The expanded height fits the stack exactly (12 DIP panel padding below the footer).
+    assert!((layout.panel.3 - link.3 - 12.0).abs() < 1e-3);
+}
+
+#[test]
+fn live_card_layout_caps_wide_previews_and_lays_out_setup_actions() {
+    let inset = DETAILS_BOTTOM_WITH_DOTS_DIPS;
+    let wide = 760.0;
+    let total = island_live_expanded_height(wide, inset);
+    let layout =
+        island_live_detail_layout(wide, MEDIA_EXPANDED_HEADER_DIPS, total, inset, false, 2);
+    let live = layout.live.as_ref().expect("live layout");
+    let th = live.thumbnail.3 - live.thumbnail.1;
+    assert!(th <= 220.0 + 1e-3);
+    // A capped preview is centered in the card.
+    let left_gap = live.thumbnail.0 - layout.panel.0;
+    let right_gap = layout.panel.2 - live.thumbnail.2;
+    assert!((left_gap - right_gap).abs() < 1e-3);
+    // Without a link, the setup actions own the footer row.
+    assert_eq!(layout.buttons.len(), 2);
+    assert!(layout.buttons[0].2 < layout.buttons[1].0);
+    assert!(total < island_live_expanded_height(wide, inset + 10.0));
+    // Non-finite widths fall back to the fixed island width.
+    assert_eq!(
+        island_live_expanded_height(f32::NAN, inset),
+        island_live_expanded_height(FIXED_WIDTH_DIPS, inset)
+    );
+}

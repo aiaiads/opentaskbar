@@ -100,6 +100,7 @@ use crate::design::d2d::d2d_rect as rect;
 
 mod chips;
 mod glass;
+mod live_card;
 mod model;
 mod surfaces;
 mod text;
