@@ -639,7 +639,7 @@ impl SettingsView {
                         this.settings.dynamic_island_background_color = None;
                         this.settings.dynamic_island_use_theme = true;
                         this.close_brush_picker(window, cx);
-                        this.apply_theme_change(Some(window), false, cx);
+                        this.apply_theme_change(Some(window), cx);
                     }),
                 ));
             }

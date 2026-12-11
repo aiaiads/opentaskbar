@@ -132,8 +132,9 @@ impl SettingsView {
                         cx.notify();
                         return;
                     }
+                    let pre_action = this.settings.clone();
                     this.settings.mark_github_activity_credentials_changed();
-                    this.save_immediately(cx);
+                    this.save_immediately_scoped(&pre_action, cx);
                     if this.save_error.is_some() {
                         match previous_key.as_deref() {
                             Some(previous) => {
@@ -177,8 +178,9 @@ impl SettingsView {
                             cx.notify();
                             return;
                         }
+                        let pre_action = this.settings.clone();
                         this.settings.mark_github_activity_credentials_changed();
-                        this.save_immediately(cx);
+                        this.save_immediately_scoped(&pre_action, cx);
                         if this.save_error.is_some() {
                             widgets::telemetry::save_dpapi_secret(secret_key, &previous_key);
                             this.github_activity_key_status = Some(loc::t("ErrorAiUsageApiKey"));

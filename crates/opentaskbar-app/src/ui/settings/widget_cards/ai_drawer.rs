@@ -328,12 +328,13 @@ impl SettingsView {
                 },
                 cx.listener(move |this, _, _, cx| {
                     if cursor_auth::has_session() {
+                        let pre_action = this.settings.clone();
                         let _ = cursor_auth::sign_out();
                         this.ai_status = loc::t("AiCursorNotSignedIn");
                         this.ai_test_status.remove(wid);
                         this.ai_revealed_emails.remove(wid);
                         this.invalidate_ai_identity(wid);
-                        this.save_immediately(cx);
+                        this.save_immediately_scoped(&pre_action, cx);
                         return;
                     }
                     let start = cursor_auth::sign_in_start();
@@ -347,11 +348,12 @@ impl SettingsView {
                             .await;
                         let _ = this.update(cx, |view, cx| {
                             if ok && cursor_auth::has_session() {
+                                let pre_action = view.settings.clone();
                                 view.ai_status = loc::t("AiCursorSignedIn");
                                 view.ai_test_status.remove(wid);
                                 view.ai_revealed_emails.remove(wid);
                                 view.invalidate_ai_identity(wid);
-                                view.save_immediately(cx);
+                                view.save_immediately_scoped(&pre_action, cx);
                             } else {
                                 view.ai_status = loc::t("AiUsageCursorSignInTimedOut");
                                 cx.notify();

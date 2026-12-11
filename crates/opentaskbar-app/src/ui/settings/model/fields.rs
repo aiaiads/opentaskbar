@@ -477,22 +477,30 @@ impl SettingsView {
         }
     }
 
-    /// Synchronizes `ThemeManager`, Clear Crystal glass tint, and persists the settings change.
-    pub(crate) fn apply_theme_change(
+    /// Synchronizes `ThemeManager` and the Clear Crystal glass tint, leaving the
+    /// theme edit pending like every other setting (footer Save persists it).
+    pub(crate) fn apply_theme_change(&mut self, window: Option<&Window>, cx: &mut Context<Self>) {
+        sync_from_settings(&self.settings);
+        if let Some(win) = window {
+            self.sync_settings_glass(win);
+        }
+        self.auto_save(cx);
+    }
+
+    /// Applies a theme change that must persist right away (preset/studio apply,
+    /// theme deletion): only the caller's own theme delta — everything changed
+    /// since `pre_action` — is written, unrelated pending edits stay dirty.
+    pub(crate) fn apply_theme_change_immediate(
         &mut self,
         window: Option<&Window>,
-        immediate: bool,
+        pre_action: &DockSettings,
         cx: &mut Context<Self>,
     ) {
         sync_from_settings(&self.settings);
         if let Some(win) = window {
             self.sync_settings_glass(win);
         }
-        if immediate {
-            self.save_immediately(cx);
-        } else {
-            self.auto_save(cx);
-        }
+        self.save_immediately_scoped(pre_action, cx);
     }
 
     /// Opens the shared Brush Picker modal preloaded with the live color of `token_key`.
@@ -605,7 +613,7 @@ impl SettingsView {
                 };
                 *slot = Some(hex);
                 self.close_brush_picker(window, cx);
-                self.apply_theme_change(Some(window), false, cx);
+                self.apply_theme_change(Some(window), cx);
             }
             BrushPickerTarget::DynamicIslandBackground => {
                 let color = self.brush_active_color();
@@ -613,7 +621,7 @@ impl SettingsView {
                 self.settings.dynamic_island_background_color = Some(hex);
                 self.settings.dynamic_island_use_theme = false;
                 self.close_brush_picker(window, cx);
-                self.apply_theme_change(Some(window), false, cx);
+                self.apply_theme_change(Some(window), cx);
             }
             BrushPickerTarget::ThemeToken => {
                 let name = self.token_name.trim().to_owned();
@@ -669,7 +677,7 @@ impl SettingsView {
         };
         *slot = None;
         self.close_brush_picker(window, cx);
-        self.apply_theme_change(Some(window), false, cx);
+        self.apply_theme_change(Some(window), cx);
     }
 
     pub(crate) fn picker_state(&self, id: &str) -> &SearchableDropdownState {

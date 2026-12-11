@@ -270,20 +270,17 @@ impl UiTheme {
     /// non-Glass mode must paint an opaque canvas, otherwise GPUI's premultiplied swapchain
     /// composites alpha 0 through DWM and the dialog becomes see-through over whatever is
     /// behind it.
-    pub fn for_settings(is_dark: bool, glass_mode: bool) -> Self {
-        let bg = if glass_mode {
-            opentaskbar_core::settings::SurfaceBackground::Glass
-        } else {
-            opentaskbar_core::settings::SurfaceBackground::Solid
-        };
-        Self::for_settings_background(is_dark, bg)
-    }
-
     pub fn for_settings_background(
         is_dark: bool,
         background: opentaskbar_core::settings::SurfaceBackground,
+        opacity: f64,
     ) -> Self {
         use opentaskbar_core::settings::SurfaceBackground;
+        // The GPUI theme must follow the same effective-background decision as the
+        // glass host: Glass at full opacity is Solid (opaque canvas), Glass at zero
+        // opacity is None. Otherwise the host detaches while this theme keeps
+        // painting a transparent canvas over the window background.
+        let background = design::theme::background_for_opacity(background, opacity);
         match background {
             // Every surface/text/accent token follows the live palette.
             SurfaceBackground::Solid => Self::new(is_dark),

@@ -332,10 +332,10 @@ fn settings_theme_distinguishes_glass_solid_none_and_true_black() {
     use opentaskbar_core::settings::SurfaceBackground;
     // `UiTheme` reads the live palette; serialize with the theme tests.
     let _guard = crate::design::theme::theme_test_guard();
-    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
-    let solid = UiTheme::for_settings_background(false, SurfaceBackground::Solid);
-    let none = UiTheme::for_settings_background(true, SurfaceBackground::None);
-    let black = UiTheme::for_settings_background(false, SurfaceBackground::TrueBlack);
+    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
+    let solid = UiTheme::for_settings_background(false, SurfaceBackground::Solid, 1.0);
+    let none = UiTheme::for_settings_background(true, SurfaceBackground::None, 1.0);
+    let black = UiTheme::for_settings_background(false, SurfaceBackground::TrueBlack, 1.0);
     assert_eq!(glass.canvas_bg, 0x0000_0000);
     assert_ne!(solid.canvas_bg & 0xff, 0);
     assert_eq!(none.canvas_bg & 0xff, 0xff);
@@ -343,6 +343,27 @@ fn settings_theme_distinguishes_glass_solid_none_and_true_black() {
     assert_eq!(black.canvas_bg, 0x0000_00ff);
     assert_eq!(black.sidebar_bg, 0x0000_00ff);
     assert_eq!(black.text_primary, 0xf4f4_f5ff);
+}
+
+#[test]
+fn settings_theme_glass_opacity_boundaries_follow_effective_background() {
+    use super::UiTheme;
+    use opentaskbar_core::settings::SurfaceBackground;
+    let _guard = crate::design::theme::theme_test_guard();
+    // Glass at full opacity: the glass host detaches, so the canvas must be the
+    // opaque Solid canvas, not transparent.
+    let at_full = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 1.0);
+    let solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid, 1.0);
+    assert_eq!(at_full.canvas_bg, solid.canvas_bg);
+    assert_ne!(at_full.canvas_bg & 0xff, 0);
+    // Glass at zero opacity resolves to the opaque flat None canvas.
+    let at_zero = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.0);
+    let none = UiTheme::for_settings_background(true, SurfaceBackground::None, 1.0);
+    assert_eq!(at_zero.canvas_bg & 0xff, 0xff);
+    assert_eq!(at_zero.canvas_bg, none.canvas_bg);
+    // Mid opacity stays on the transparent Glass canvas.
+    let mid = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
+    assert_eq!(mid.canvas_bg, 0x0000_0000);
 }
 
 #[test]
@@ -359,8 +380,8 @@ fn settings_theme_follows_applied_pack_tokens() {
     ThemeManager::apply(AppTheme::Dark, None);
     apply_token_overrides(TokenMap::new());
     apply_pack_tokens_to_palette(TokenMap::new());
-    let stock_solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid);
-    let stock_glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
+    let stock_solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid, 1.0);
+    let stock_glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
 
     let mut pack = TokenMap::new();
     pack.insert(
@@ -374,9 +395,9 @@ fn settings_theme_follows_applied_pack_tokens() {
     apply_pack_tokens_to_palette(&pack);
     assert!(has_active_theme_customization());
 
-    let solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid);
-    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
-    let black = UiTheme::for_settings_background(true, SurfaceBackground::TrueBlack);
+    let solid = UiTheme::for_settings_background(true, SurfaceBackground::Solid, 1.0);
+    let glass = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
+    let black = UiTheme::for_settings_background(true, SurfaceBackground::TrueBlack, 1.0);
 
     assert_eq!(solid.accent, 0x1234_56ff);
     assert_ne!(solid.accent, stock_solid.accent);
@@ -615,7 +636,7 @@ fn focus_indicator_remains_legible_across_light_dark_oled_and_glass_themes() {
         (false, SurfaceBackground::None),
         (true, SurfaceBackground::None),
     ] {
-        let theme = UiTheme::for_settings_background(is_dark, bg);
+        let theme = UiTheme::for_settings_background(is_dark, bg, 1.0);
         let ring = unpack(theme.focus_indicator);
         assert!(ring.a >= 0x70, "focus ring alpha too faint for {bg:?}");
         for surface_u32 in [theme.surface, theme.surface_muted] {
@@ -629,7 +650,7 @@ fn focus_indicator_remains_legible_across_light_dark_oled_and_glass_themes() {
     }
 
     for is_dark in [false, true] {
-        let glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass);
+        let glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass, 0.5);
         let ring = unpack(glass.focus_indicator);
         assert!(ring.a >= 0x70);
         assert_ne!(glass.focus_indicator, glass.border);

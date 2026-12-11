@@ -203,8 +203,12 @@ impl Render for SettingsView {
         let maximized = window.is_maximized();
         self.sync_settings_glass(window);
         self.sync_ai_identity_cache_for_page();
-        let t = UiTheme::for_settings_background(is_dark, self.settings.settings_background)
-            .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
+        let t = UiTheme::for_settings_background(
+            is_dark,
+            self.settings.settings_background,
+            self.settings.settings_opacity,
+        )
+        .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
         // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the
         // SpatialGlassHost clip), square on Windows 10. Exactly one crisp border: the glass
         // host's optical rim when it is active, otherwise a GPUI border on the root.

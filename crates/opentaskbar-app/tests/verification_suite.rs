@@ -867,8 +867,8 @@ fn all_six_builtin_and_custom_themes_transform_all_surfaces() {
             "Windows Default must keep neutral Clear Crystal tint"
         );
 
-        let stock_solid = UiTheme::for_settings_background(is_dark, SurfaceBackground::Solid);
-        let stock_glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass);
+        let stock_solid = UiTheme::for_settings_background(is_dark, SurfaceBackground::Solid, 1.0);
+        let stock_glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass, 0.5);
 
         let mut seen_signatures = HashSet::new();
 
@@ -956,9 +956,10 @@ fn all_six_builtin_and_custom_themes_transform_all_surfaces() {
             assert!(!true_black_glass.shadows_visible());
 
             // UiTheme reflects active theme in Solid & Glass while keeping TrueBlack strictly pure black.
-            let ui_solid = UiTheme::for_settings_background(is_dark, SurfaceBackground::Solid);
-            let ui_glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass);
-            let ui_black = UiTheme::for_settings_background(is_dark, SurfaceBackground::TrueBlack);
+            let ui_solid = UiTheme::for_settings_background(is_dark, SurfaceBackground::Solid, 1.0);
+            let ui_glass = UiTheme::for_settings_background(is_dark, SurfaceBackground::Glass, 0.5);
+            let ui_black =
+                UiTheme::for_settings_background(is_dark, SurfaceBackground::TrueBlack, 1.0);
             assert!(
                 ui_solid.canvas_bg != stock_solid.canvas_bg
                     || ui_solid.accent != stock_solid.accent
@@ -1027,7 +1028,7 @@ fn all_six_builtin_and_custom_themes_transform_all_surfaces() {
                 && custom_swatches.text.a > 0
                 && custom_swatches.border.a > 0
         );
-        let ui_black = UiTheme::for_settings_background(is_dark, SurfaceBackground::TrueBlack);
+        let ui_black = UiTheme::for_settings_background(is_dark, SurfaceBackground::TrueBlack, 1.0);
         assert_eq!(ui_black.canvas_bg, 0x0000_00ff);
     }
 
@@ -1526,7 +1527,7 @@ fn hot_paths_stay_well_within_240fps_frame_budget() {
     for _ in 0..ITERS {
         let pal = testing::active_palette(true);
         let (tint, rim) = theme::theme_surface_tint("DockMaterial", "DockBorderMaterial");
-        let ui = UiTheme::for_settings_background(true, SurfaceBackground::Glass);
+        let ui = UiTheme::for_settings_background(true, SurfaceBackground::Glass, 0.5);
         std::hint::black_box((pal.accent, tint, rim, ui.surface));
     }
     let theme_avg_us = t0.elapsed().as_secs_f64() * 1_000_000.0 / f64::from(ITERS);

@@ -112,27 +112,48 @@ impl SettingsView {
                             let Some(path) = path else {
                                 return;
                             };
-                            match std::fs::read(&path)
-                                .map_err(|e| e.to_string())
-                                .and_then(|data| import_backup(&data))
-                            {
-                                Ok(settings) => {
-                                    if this.replace_settings(settings, cx) {
-                                        this.backup_status = loc::t_fmt(
-                                            "BackupImported",
-                                            &[path.to_string_lossy().as_ref()],
-                                        );
-                                    } else if let Some(err) = &this.save_error {
-                                        this.backup_status =
-                                            loc::t_fmt("BackupImportFailed", &[err]);
+                            // Confirm before parsing: import_backup commits
+                            // theme files as a side effect, and the replace
+                            // overwrites every setting (incl. pending edits).
+                            let has_pending = this.settings != this.saved_settings;
+                            let title = loc::t("SettingImportConfirmTitle");
+                            let message = loc::t(if has_pending {
+                                "SettingImportConfirmPendingMessage"
+                            } else {
+                                "SettingImportConfirmMessage"
+                            });
+                            run_modal_then(
+                                cx,
+                                move || prompt::confirm_replace(&title, &message),
+                                move |this, confirmed, cx| {
+                                    if !confirmed {
+                                        return;
                                     }
-                                }
-                                Err(err) => {
-                                    this.backup_status =
-                                        loc::t_fmt("BackupImportFailed", &[&err.to_string()]);
-                                }
-                            }
-                            cx.notify();
+                                    match std::fs::read(&path)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|data| import_backup(&data))
+                                    {
+                                        Ok(settings) => {
+                                            if this.replace_settings(settings, cx) {
+                                                this.backup_status = loc::t_fmt(
+                                                    "BackupImported",
+                                                    &[path.to_string_lossy().as_ref()],
+                                                );
+                                            } else if let Some(err) = &this.save_error {
+                                                this.backup_status =
+                                                    loc::t_fmt("BackupImportFailed", &[err]);
+                                            }
+                                        }
+                                        Err(err) => {
+                                            this.backup_status = loc::t_fmt(
+                                                "BackupImportFailed",
+                                                &[&err.to_string()],
+                                            );
+                                        }
+                                    }
+                                    cx.notify();
+                                },
+                            );
                         },
                     );
                 }),

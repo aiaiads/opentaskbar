@@ -192,6 +192,6 @@ impl SettingsView {
         self.settings.glass_noise = 0.0;
         self.settings.active_shell_preset = None;
         crate::design::shell_style::forget_user_look(&mut self.settings);
-        self.apply_theme_change(Some(window), false, cx);
+        self.apply_theme_change(Some(window), cx);
     }
 }

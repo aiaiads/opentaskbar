@@ -63,6 +63,26 @@ fn settings_for_save_from_latest(
     }
 }
 
+/// Baseline after an action-scoped save: the previous saved snapshot with only
+/// the action's own diff (`pre_action` -> `edited`) applied. Pending edits made
+/// before the action are not in the baseline, so they stay dirty against it and
+/// Cancel can still revert them; the action's fields match the baseline because
+/// they were just persisted.
+fn scoped_saved_baseline(
+    pre_action: &DockSettings,
+    edited: &DockSettings,
+    saved: &DockSettings,
+    monitors: &[win32::MonitorInfo],
+) -> DockSettings {
+    let mut pre_action = pre_action.clone();
+    let mut edited = edited.clone();
+    let mut saved = saved.clone();
+    for snapshot in [&mut pre_action, &mut edited, &mut saved] {
+        crate::dock::migrate_monitor_bindings(snapshot, monitors);
+    }
+    settings::merge_edited_settings(&pre_action, &edited, saved.clone()).unwrap_or(saved)
+}
+
 fn write_settings_change(
     path: &Path,
     baseline: &DockSettings,
@@ -1157,8 +1177,95 @@ impl SettingsView {
         self.auto_save(cx);
     }
 
+    /// Full flush: persists every pending edit. Only the footer Save button may
+    /// use this; immediate actions must use [`Self::save_immediately_scoped`] so
+    /// unrelated pending edits are not silently committed past Cancel.
     pub(crate) fn save_immediately(&mut self, cx: &mut Context<Self>) {
         self.save_settings(cx);
+    }
+
+    /// Persists only the changes made since `pre_action` (a snapshot of
+    /// `self.settings` taken before the immediate action mutated it). Other
+    /// pending edits stay in `self.settings`, stay dirty against the updated
+    /// saved baseline, and remain revertable by Cancel.
+    pub(crate) fn save_immediately_scoped(
+        &mut self,
+        pre_action: &DockSettings,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(reason) = self.settings_unreadable {
+            self.save_error = Some(loc::t_fmt("SettingsFileUnreadableReason", &[reason.kind()]));
+            cx.notify();
+            return;
+        }
+        let result = write_settings_change(
+            &settings::settings_path(),
+            pre_action,
+            &self.settings,
+            SaveMode::Merge,
+            &self.display_monitors,
+        );
+        match result {
+            Ok(_) => self.finish_scoped_save(pre_action, cx),
+            Err(err) => self.report_save_error(err, cx),
+        }
+    }
+
+    fn finish_scoped_save(&mut self, pre_action: &DockSettings, cx: &mut Context<Self>) {
+        let old_saved = self.saved_settings.clone();
+        let new_baseline = scoped_saved_baseline(
+            pre_action,
+            &self.settings,
+            &old_saved,
+            &self.display_monitors,
+        );
+        let weather_changed = old_saved.weather_city != new_baseline.weather_city
+            || old_saved.active_profile != new_baseline.active_profile
+            || old_saved.language != new_baseline.language;
+        let prayer_changed = old_saved.prayer_country != new_baseline.prayer_country
+            || old_saved.active_profile != new_baseline.active_profile;
+        let persisted_changed = new_baseline != old_saved;
+        // `self.settings` is deliberately left untouched: pending edits remain
+        // visible and dirty against the new baseline.
+        self.saved_settings = new_baseline;
+        self.save_pending = self.settings != self.saved_settings;
+        self.save_error = None;
+        if weather_changed {
+            self.sync_weather_picker(cx);
+        }
+        if prayer_changed {
+            self.ensure_prayer_cities_loaded(cx);
+        }
+        if persisted_changed {
+            notify_docks_reload();
+        }
+        cx.notify();
+    }
+
+    /// Applies the saved `UriProtocolEnabled` preference to the HKCU
+    /// registration (unpackaged only; packaged installs are gated by the
+    /// preference itself). Called only when a save actually changed the
+    /// preference, so ordinary saves never touch the registry.
+    fn sync_uri_registration_to_saved(&mut self) {
+        if opentaskbar_platform::app_identity::is_packaged() {
+            self.uri_protocol_status.clear();
+            return;
+        }
+        let enabled = self.saved_settings.uri_protocol_enabled();
+        let result = if enabled {
+            crate::platform::uri_protocol::register()
+        } else {
+            crate::platform::uri_protocol::unregister()
+        };
+        self.uri_protocol_registered = crate::platform::uri_protocol::is_registered();
+        self.uri_protocol_status = match result {
+            Ok(()) => loc::t(if enabled {
+                "UriProtocolRegistered"
+            } else {
+                "UriProtocolUnregistered"
+            }),
+            Err(err_key) => loc::t(err_key),
+        };
     }
 
     /// Discards every unsaved edit: restores the saved baseline, clears the
@@ -1175,6 +1282,10 @@ impl SettingsView {
             self.settings = self.saved_settings.clone();
             self.apply_reloaded_settings();
         }
+        // The URI toggle only stages a pending preference (the registry is
+        // synced at Save), so discard just drops its pending status text.
+        self.uri_protocol_status.clear();
+        self.uri_protocol_registered = crate::platform::uri_protocol::is_registered();
         cx.notify();
     }
 
@@ -1253,7 +1364,12 @@ impl SettingsView {
             Ok(()) => {
                 self.settings_unreadable = None;
                 self.save_error = None;
+                let uri_enabled_changed = self.saved_settings.uri_protocol_enabled()
+                    != self.settings.uri_protocol_enabled();
                 self.saved_settings = self.settings.clone();
+                if uri_enabled_changed {
+                    self.sync_uri_registration_to_saved();
+                }
                 notify_docks_reload();
                 cx.notify();
             }
@@ -1275,6 +1391,8 @@ impl SettingsView {
             || self.settings.active_profile != saved.active_profile;
         let persisted_changed = self.saved_settings != saved;
         let settings_changed = self.settings != saved;
+        let uri_enabled_changed =
+            self.saved_settings.uri_protocol_enabled() != saved.uri_protocol_enabled();
         self.saved_settings = saved.clone();
         self.settings = saved;
         if replaced || settings_changed {
@@ -1289,6 +1407,9 @@ impl SettingsView {
             self.ensure_prayer_cities_loaded(cx);
         }
         self.save_error = None;
+        if uri_enabled_changed {
+            self.sync_uri_registration_to_saved();
+        }
         if replaced || persisted_changed {
             notify_docks_reload();
         }
@@ -1603,6 +1724,42 @@ mod tests {
         assert_eq!(saved.dynamic_island_placements.len(), 2);
         assert!(saved.dynamic_island_placements.contains_key("Clock"));
         assert!(saved.dynamic_island_placements.contains_key("Weather"));
+        Ok(())
+    }
+
+    #[test]
+    fn scoped_save_persists_only_the_action_delta_and_keeps_pending_edits_dirty()
+    -> std::io::Result<()> {
+        let temp = TestSettingsPath::new();
+        let path = &temp.0;
+        settings::save_to(path, &DockSettings::default())?;
+        let saved = settings::try_load_from(path)?;
+
+        // Pending edit made before the immediate action (e.g. a dock toggle).
+        let mut pre_action = saved.clone();
+        pre_action.command_palette_compat_enabled = !saved.command_palette_compat_enabled;
+        // The immediate action's own edit (e.g. applying a theme pack).
+        let mut edited = pre_action.clone();
+        edited.theme_pack = "my-theme".to_owned();
+
+        // What reaches disk contains the theme change but not the pending edit.
+        let _ = write_settings_change(path, &pre_action, &edited, SaveMode::Merge, &[])?;
+        let on_disk = settings::try_load_from(path)?;
+        assert_eq!(on_disk.theme_pack, "my-theme");
+        assert_eq!(
+            on_disk.command_palette_compat_enabled,
+            saved.command_palette_compat_enabled
+        );
+
+        // The new baseline carries the persisted theme change only, so the
+        // pending toggle edit is still dirty against it and Cancel can revert it.
+        let baseline = scoped_saved_baseline(&pre_action, &edited, &saved, &[]);
+        assert_eq!(baseline.theme_pack, "my-theme");
+        assert_eq!(
+            baseline.command_palette_compat_enabled,
+            saved.command_palette_compat_enabled
+        );
+        assert_ne!(baseline, edited);
         Ok(())
     }
 

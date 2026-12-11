@@ -174,7 +174,7 @@ impl SettingsView {
             self.settings.theme,
             |this, th, win, cx| {
                 this.settings.theme = th;
-                this.apply_theme_change(Some(win), false, cx);
+                this.apply_theme_change(Some(win), cx);
             },
             cx,
         );
@@ -198,7 +198,7 @@ impl SettingsView {
                     cx.listener(|this, _, win, cx| {
                         this.settings.theme_application_icons =
                             !this.settings.theme_application_icons;
-                        this.apply_theme_change(Some(win), false, cx);
+                        this.apply_theme_change(Some(win), cx);
                     }),
                 ),
             ),
@@ -267,7 +267,7 @@ impl SettingsView {
                 if this.settings.dock_shell_style != style {
                     this.settings.dock_shell_style = style;
                     this.settings.active_shell_preset = None;
-                    this.apply_theme_change(Some(win), false, cx);
+                    this.apply_theme_change(Some(win), cx);
                 }
             },
             cx,
@@ -286,7 +286,7 @@ impl SettingsView {
                 if this.settings.dock_corner_style != style {
                     this.settings.dock_corner_style = style;
                     this.settings.active_shell_preset = None;
-                    this.apply_theme_change(Some(win), false, cx);
+                    this.apply_theme_change(Some(win), cx);
                 }
             },
             cx,
@@ -310,7 +310,7 @@ impl SettingsView {
                 if this.settings.icon_container_style != style {
                     this.settings.icon_container_style = style;
                     this.settings.active_shell_preset = None;
-                    this.apply_theme_change(Some(win), false, cx);
+                    this.apply_theme_change(Some(win), cx);
                 }
             },
             cx,
@@ -328,7 +328,7 @@ impl SettingsView {
                 if this.settings.active_indicator_style != style {
                     this.settings.active_indicator_style = style;
                     this.settings.active_shell_preset = None;
-                    this.apply_theme_change(Some(win), false, cx);
+                    this.apply_theme_change(Some(win), cx);
                 }
             },
             cx,
@@ -347,7 +347,7 @@ impl SettingsView {
                 if this.settings.glass_rim_style != style {
                     this.settings.glass_rim_style = style;
                     this.settings.active_shell_preset = None;
-                    this.apply_theme_change(Some(win), false, cx);
+                    this.apply_theme_change(Some(win), cx);
                 }
             },
             cx,
@@ -390,7 +390,7 @@ impl SettingsView {
                             if this.settings.island_gap_dips != next {
                                 this.settings.island_gap_dips = next;
                                 this.settings.active_shell_preset = None;
-                                this.apply_theme_change(Some(win), false, cx);
+                                this.apply_theme_change(Some(win), cx);
                             }
                         },
                         cx,
@@ -427,7 +427,7 @@ impl SettingsView {
                             if (this.settings.icon_container_opacity - next).abs() > 0.001 {
                                 this.settings.icon_container_opacity = next;
                                 this.settings.active_shell_preset = None;
-                                this.apply_theme_change(Some(win), false, cx);
+                                this.apply_theme_change(Some(win), cx);
                             }
                         },
                         cx,
@@ -586,7 +586,7 @@ impl SettingsView {
                             if (this.settings.glass_noise - next).abs() > 0.001 {
                                 this.settings.glass_noise = next;
                                 this.settings.active_shell_preset = None;
-                                this.apply_theme_change(Some(win), false, cx);
+                                this.apply_theme_change(Some(win), cx);
                             }
                         },
                         cx,
@@ -872,7 +872,7 @@ impl SettingsView {
                                 cx.listener(|this, _, win, cx| {
                                     this.settings.dynamic_island_background_color = None;
                                     this.settings.dynamic_island_use_theme = true;
-                                    this.apply_theme_change(Some(win), false, cx);
+                                    this.apply_theme_change(Some(win), cx);
                                 }),
                             ))
                         }),

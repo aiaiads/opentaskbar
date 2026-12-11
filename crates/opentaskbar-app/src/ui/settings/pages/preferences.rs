@@ -572,36 +572,26 @@ impl SettingsView {
                         ios_switch(
                             "sw-uri-protocol",
                             t,
-                            self.uri_protocol_registered,
+                            self.settings.uri_protocol_enabled(),
                             cx.listener(|this, _, _, cx| {
-                                let next = !this.uri_protocol_registered;
-                                // One user-visible enablement switch in every
-                                // channel. The shared `UriProtocolEnabled`
-                                // preference gates honouring opentaskbar://
-                                // activations everywhere (including packaged
-                                // installs, whose manifest registration cannot
-                                // be withdrawn at runtime). Unpackaged builds
-                                // additionally register/unregister the HKCU
-                                // handler, exactly as before.
+                                // One pending preference in every channel, like
+                                // every other setting: the switch reflects the
+                                // in-memory `UriProtocolEnabled` value, Cancel
+                                // reverts it, and Save persists it. The HKCU
+                                // registration (unpackaged) is synced to the
+                                // saved value in `finish_save`; packaged builds
+                                // are gated by the preference itself because the
+                                // manifest registration cannot be withdrawn.
+                                // Never drive the switch from `is_registered()`:
+                                // packaged, that is permanently true.
+                                let next = !this.settings.uri_protocol_enabled();
                                 this.settings.set_uri_protocol_enabled(next);
-                                let result = if opentaskbar_platform::app_identity::is_packaged() {
-                                    Ok(())
-                                } else if next {
-                                    crate::platform::uri_protocol::register()
+                                this.uri_protocol_status = loc::t(if next {
+                                    "UriProtocolEnablePendingSave"
                                 } else {
-                                    crate::platform::uri_protocol::unregister()
-                                };
-                                this.uri_protocol_registered =
-                                    crate::platform::uri_protocol::is_registered();
-                                this.uri_protocol_status = match result {
-                                    Ok(()) => loc::t(if next {
-                                        "UriProtocolRegistered"
-                                    } else {
-                                        "UriProtocolUnregistered"
-                                    }),
-                                    Err(err_key) => loc::t(err_key),
-                                };
-                                cx.notify();
+                                    "UriProtocolDisablePendingSave"
+                                });
+                                this.auto_save(cx);
                             }),
                         ),
                     ));
@@ -695,17 +685,47 @@ impl SettingsView {
                                             };
                                             match settings::try_load_from(&path) {
                                                 Ok(imported) => {
-                                                    if this.replace_settings(imported, cx) {
-                                                        this.backup_status = loc::t_fmt(
-                                                            "BackupImported",
-                                                            &[path.to_string_lossy().as_ref()],
-                                                        );
-                                                    } else if let Some(err) = &this.save_error {
-                                                        this.backup_status = loc::t_fmt(
-                                                            "BackupImportFailed",
-                                                            &[err],
-                                                        );
-                                                    }
+                                                    // Confirm before the replace:
+                                                    // importing overwrites every
+                                                    // setting (and any pending
+                                                    // edits) and saves at once.
+                                                    let has_pending =
+                                                        this.settings != this.saved_settings;
+                                                    let title = loc::t("SettingImportConfirmTitle");
+                                                    let message = loc::t(if has_pending {
+                                                        "SettingImportConfirmPendingMessage"
+                                                    } else {
+                                                        "SettingImportConfirmMessage"
+                                                    });
+                                                    run_modal_then(
+                                                        cx,
+                                                        move || {
+                                                            prompt::confirm_replace(
+                                                                &title, &message,
+                                                            )
+                                                        },
+                                                        move |this, confirmed, cx| {
+                                                            if !confirmed {
+                                                                return;
+                                                            }
+                                                            if this.replace_settings(imported, cx) {
+                                                                this.backup_status = loc::t_fmt(
+                                                                    "BackupImported",
+                                                                    &[path
+                                                                        .to_string_lossy()
+                                                                        .as_ref()],
+                                                                );
+                                                            } else if let Some(err) =
+                                                                &this.save_error
+                                                            {
+                                                                this.backup_status = loc::t_fmt(
+                                                                    "BackupImportFailed",
+                                                                    &[err],
+                                                                );
+                                                            }
+                                                            cx.notify();
+                                                        },
+                                                    );
                                                 }
                                                 Err(err) => {
                                                     this.backup_status = loc::t_fmt(
@@ -731,13 +751,23 @@ impl SettingsView {
                             t,
                             loc::t("Reset"),
                             ButtonVariant::Danger,
-                            cx.listener(|this, _, _, cx| {
-                                if this.replace_settings(DockSettings::default(), cx) {
-                                    this.custom_theme_name.clear();
-                                    this.custom_theme_name_selection = 0..0;
-                                    this.theme_status.clear();
-                                    this.token_apply_status.clear();
-                                }
+                            cx.listener(|_this, _, _, cx| {
+                                let title = loc::t("SettingResetDefaultsConfirmTitle");
+                                let message = loc::t("SettingResetDefaultsConfirmMessage");
+                                run_modal_then(
+                                    cx,
+                                    move || prompt::confirm_replace(&title, &message),
+                                    move |this, confirmed, cx| {
+                                        if confirmed
+                                            && this.replace_settings(DockSettings::default(), cx)
+                                        {
+                                            this.custom_theme_name.clear();
+                                            this.custom_theme_name_selection = 0..0;
+                                            this.theme_status.clear();
+                                            this.token_apply_status.clear();
+                                        }
+                                    },
+                                );
                             }),
                         ),
                     )

@@ -39,11 +39,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     ES_AUTOHSCROLL, GWLP_USERDATA, GetCursorPos, GetWindowLongPtrW, GetWindowTextLengthW,
-    GetWindowTextW, IsDialogMessageW, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_KEYDOWN, WM_PAINT, WM_SETFONT, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST,
-    WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    GetWindowTextW, IsDialogMessageW, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO,
+    MessageBoxW, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow,
+    SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_KEYDOWN, WM_PAINT,
+    WM_SETFONT, WS_CAPTION, WS_CHILD, WS_EX_DLGMODALFRAME, WS_EX_TOPMOST, WS_POPUP, WS_SYSMENU,
+    WS_TABSTOP, WS_VISIBLE,
 };
 
 use crate::design::{self, Rgb};
@@ -817,6 +818,33 @@ fn base_dialog(clsid: &windows::core::GUID, title: &str) -> Option<IFileDialog> 
             .ok()?
     };
     Some(dialog)
+}
+
+/// Maps a `MessageBoxW` Yes/No result to confirmation. `IDYES` is 6; No, Escape,
+/// and dialog-creation failure all mean "not confirmed".
+#[must_use]
+pub const fn confirm_answer(result: i32) -> bool {
+    result == 6
+}
+
+/// Blocking native Yes/No confirmation for destructive replace actions (Reset
+/// defaults, settings/backup import). Always run it via `run_modal_then` off the
+/// GPUI thread; returns `false` unless the user explicitly picks Yes.
+#[must_use]
+pub fn confirm_replace(title: &str, message: &str) -> bool {
+    let title = wide(title);
+    let message = wide(message);
+    // SAFETY: both buffers are null-terminated UTF-16 strings that outlive the
+    // call; a null owner is valid for a top-level message box.
+    let result = unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION | MB_TOPMOST | MB_SETFOREGROUND,
+        )
+    };
+    confirm_answer(result)
 }
 
 /// Native "Open file" picker. Returns `None` when the user cancels.
