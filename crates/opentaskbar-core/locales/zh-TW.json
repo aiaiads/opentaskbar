@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "AI 用量服務提供者",
     "AiUsageProviderHint": "僅讀取已啟用服務提供者的 CLI 登入檔案。需要時請在 CLI 中重新登入。",
     "AiUsageUnofficialNote": "使用非官方端點；可用性可能發生變化。",
+    "AiUsageLocalConsentTitle": "允許讀取您的 {0} 登入資訊嗎？",
+    "AiUsageLocalConsentMessage": "為了顯示 {0} 用量，OpenTaskbar 需要讀取此裝置上已存在的登入資訊：{1}。該權杖僅作為傳送至 {0} 的 Bearer 憑據，絕不會傳送給我們。\n\n選擇「是」以允許讀取並啟用此小工具，或選擇「否」以保持其關閉狀態。您也可以將自己的 API 金鑰貼到小工具設定中，這不需要此類許可。在您至少選擇過一次「是」之前，每次嘗試啟用 {0} 時都會再次出現此提示。",
     "AiUsageSession": "工作階段（5 小時）",
     "AiUsageWeekly": "每週",
     "AiUsageRingWeekly": "每週",

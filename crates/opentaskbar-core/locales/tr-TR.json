@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Yapay zekâ kullanım sağlayıcıları",
     "AiUsageProviderHint": "Yalnızca etkin sağlayıcıların CLI oturum dosyaları okunur. Gerektiğinde CLI üzerinden yeniden oturum açın.",
     "AiUsageUnofficialNote": "Resmî olmayan veri kaynakları kullanılır; kullanılabilirlik değişebilir.",
+    "AiUsageLocalConsentTitle": "{0} oturumunuzun okunmasına izin verilsin mi?",
+    "AiUsageLocalConsentMessage": "{0} kullanımını göstermek için OpenTaskbar’ın bu cihazda zaten var olan oturumu okuması gerekir: {1}. Belirteç yalnızca {0} için Bearer kimlik bilgisi olarak kullanılır; bize hiçbir zaman gönderilmez.\n\nOkumaya izin verip bu widget’ı etkinleştirmek için Evet’i, widget’ın kapalı kalması için Hayır’ı seçin. Bunun yerine widget ayarlarına kendi API anahtarınızı da yapıştırabilirsiniz; bunun için böyle bir izin gerekmez. Bir kez Evet’i seçene kadar, {0}’ı her etkinleştirme denemenizde bu soru yeniden çıkar.",
     "AiUsageSession": "Oturum (5 saat)",
     "AiUsageWeekly": "Haftalık",
     "AiUsageRingWeekly": "Haftalık",

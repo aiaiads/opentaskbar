@@ -41,6 +41,25 @@ impl SettingsView {
                     on_select: std::rc::Rc::new(move |_win, app| {
                         let _ = entity.update(app, |this, cx| {
                             this.open_dropdown = None;
+                            if target.is_some() {
+                                // Placing the widget enables it, so AI
+                                // providers with a local CLI sign-in ask for
+                                // consent first; declining keeps both the
+                                // placement and the enabled state unchanged.
+                                let placement_target = target.clone();
+                                this.with_ai_local_consent(wid, cx, move |this, cx| {
+                                    if !apply_widget_island_placement(
+                                        &mut this.settings,
+                                        wid,
+                                        placement_target.as_deref(),
+                                    ) {
+                                        cx.notify();
+                                        return;
+                                    }
+                                    this.auto_save(cx);
+                                });
+                                return;
+                            }
                             if !apply_widget_island_placement(
                                 &mut this.settings,
                                 wid,

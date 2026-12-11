@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Anbieter für KI-Nutzung",
     "AiUsageProviderHint": "Liest CLI-Anmeldedateien nur für aktivierte Anbieter. Bei Bedarf erneut in der CLI anmelden.",
     "AiUsageUnofficialNote": "Verwendet inoffizielle Endpunkte; die Verfügbarkeit kann sich ändern.",
+    "AiUsageLocalConsentTitle": "Erlauben, Ihre {0}-Anmeldung zu lesen?",
+    "AiUsageLocalConsentMessage": "Um die {0}-Nutzung zu zeigen, muss OpenTaskbar die bereits auf diesem Gerät vorhandene Anmeldung lesen: {1}. Das Token dient nur als Bearer-Credential für {0} und wird nie an uns gesendet.\n\nWählen Sie Ja, um das Lesen zu erlauben und dieses Widget zu aktivieren, oder Nein, um es deaktiviert zu lassen. Alternativ fügen Sie in den Widget-Einstellungen Ihren eigenen API-Schlüssel ein; dafür ist keine Erlaubnis nötig. Bis Sie einmal Ja wählen, erscheint diese Frage bei jedem Aktivierungsversuch von {0} erneut.",
     "AiUsageSession": "Sitzung (5 Std.)",
     "AiUsageWeekly": "Wöchentlich",
     "AiUsageRingWeekly": "Wöchentlich",

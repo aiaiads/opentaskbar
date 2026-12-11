@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "AI 사용량 제공업체",
     "AiUsageProviderHint": "활성화된 제공업체의 CLI 로그인 파일만 읽습니다. 필요한 경우 CLI에서 다시 로그인하세요.",
     "AiUsageUnofficialNote": "비공식 엔드포인트를 사용하므로 이용 가능 여부가 변경될 수 있습니다.",
+    "AiUsageLocalConsentTitle": "{0} 로그인 읽기를 허용할까요?",
+    "AiUsageLocalConsentMessage": "{0} 사용량을 표시하려면 이 기기에 이미 있는 로그인({1})을 OpenTaskbar가 읽어야 합니다. 토큰은 {0}에 대한 Bearer 자격 증명으로만 사용되며 당사에 전송되지 않습니다.\n\n읽기를 허용하고 이 위젯을 활성화하려면 [예]를, 비활성 상태로 두려면 [아니요]를 선택하세요. 대신 위젯 설정에 본인의 API 키를 붙여넣을 수도 있으며, 이 경우 이러한 권한은 필요하지 않습니다. 한 번 [예]를 선택할 때까지 {0}을 활성화할 때마다 이 질문이 다시 표시됩니다.",
     "AiUsageSession": "세션(5시간)",
     "AiUsageWeekly": "주간",
     "AiUsageRingWeekly": "주간",

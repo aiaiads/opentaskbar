@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Fournisseurs d’IA",
     "AiUsageProviderHint": "Lit les fichiers de connexion CLI uniquement pour les fournisseurs activés. Reconnectez-vous dans la CLI si nécessaire.",
     "AiUsageUnofficialNote": "Utilise des points d’accès non officiels ; leur disponibilité peut changer.",
+    "AiUsageLocalConsentTitle": "Autoriser la lecture de votre connexion {0} ?",
+    "AiUsageLocalConsentMessage": "Pour afficher l’utilisation de {0}, OpenTaskbar doit lire la connexion déjà présente sur cet appareil : {1}. Le jeton ne sert qu’identifiant Bearer auprès de {0} et ne nous est jamais envoyé.\n\nChoisissez Oui pour autoriser la lecture et activer ce widget, ou Non pour le laisser désactivé. Vous pouvez aussi coller votre clé API dans les réglages du widget, sans telle autorisation. Tant que vous n’aurez pas choisi Oui une fois, cette question reviendra à chaque activation de {0}.",
     "AiUsageSession": "Session (5 h)",
     "AiUsageWeekly": "Hebdomadaire",
     "AiUsageRingWeekly": "Hebdomadaire",

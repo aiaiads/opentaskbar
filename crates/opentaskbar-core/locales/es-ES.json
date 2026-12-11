@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Proveedores de uso de IA",
     "AiUsageProviderHint": "Solo lee los archivos de inicio de sesión de la CLI de los proveedores activados. Vuelve a iniciar sesión en la CLI cuando sea necesario.",
     "AiUsageUnofficialNote": "Usa puntos de acceso no oficiales; la disponibilidad puede cambiar.",
+    "AiUsageLocalConsentTitle": "¿Permitir leer tu inicio de sesión de {0}?",
+    "AiUsageLocalConsentMessage": "Para mostrar el uso de {0}, OpenTaskbar necesita leer el inicio de sesión que ya existe en este dispositivo: {1}. El token se usa solo como credencial Bearer hacia {0}; nunca se nos envía.\n\nElige Sí para permitir la lectura y activar este widget, o No para mantenerlo desactivado. También puedes pegar tu propia clave API en los ajustes del widget, lo que no requiere este permiso. Hasta que elijas Sí una vez, esta pregunta aparecerá cada vez que intentes activar {0}.",
     "AiUsageSession": "Sesión (5 h)",
     "AiUsageWeekly": "Semanal",
     "AiUsageRingWeekly": "Semanal",

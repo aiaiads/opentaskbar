@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "AI 使用状況のプロバイダー",
     "AiUsageProviderHint": "有効なプロバイダーの CLI ログインファイルのみを読み取ります。必要に応じて CLI で再度ログインしてください。",
     "AiUsageUnofficialNote": "非公式のエンドポイントを使用するため、利用できなくなる場合があります。",
+    "AiUsageLocalConsentTitle": "{0} のサインインの読み取りを許可しますか？",
+    "AiUsageLocalConsentMessage": "{0} の使用量を表示するには、このデバイスに既にあるサインイン（{1}）を OpenTaskbar が読み取る必要があります。トークンは {0} への Bearer 資格情報としてのみ使用され、当社に送信されることはありません。\n\n読み取りを許可してこのウィジェットを有効にする場合は「はい」を、無効のままにする場合は「いいえ」を選んでください。代わりにウィジェットの設定で自分の API キーを貼り付けることもでき、その場合はこの許可は不要です。一度「はい」を選ぶまで、{0} の有効化を試みるたびにこの質問が表示されます。",
     "AiUsageSession": "セッション（5 時間）",
     "AiUsageWeekly": "週間",
     "AiUsageRingWeekly": "週間",

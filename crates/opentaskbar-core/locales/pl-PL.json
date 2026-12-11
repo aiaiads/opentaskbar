@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Dostawcy użycia AI",
     "AiUsageProviderHint": "Odczytuje pliki logowania CLI tylko dla włączonych dostawców. W razie potrzeby zaloguj się ponownie w CLI.",
     "AiUsageUnofficialNote": "Korzysta z nieoficjalnych punktów końcowych; dostępność może się zmienić.",
+    "AiUsageLocalConsentTitle": "Zezwolić na odczyt logowania do {0}?",
+    "AiUsageLocalConsentMessage": "Aby pokazać użycie {0}, OpenTaskbar musi odczytać logowanie już istniejące na tym urządzeniu: {1}. Token jest używany wyłącznie jako poświadczenie Bearer wobec {0}; nigdy nie jest do nas wysyłany.\n\nWybierz Tak, aby zezwolić na odczyt i włączyć ten widżet, lub Nie, aby pozostawić go wyłączonym. Możesz też wkleić własny klucz API w ustawieniach widżetu, co nie wymaga takiego pozwolenia. Dopóki raz nie wybierzesz Tak, to pytanie będzie pojawiać się przy każdej próbie włączenia {0}.",
     "AiUsageSession": "Sesja (5 godz.)",
     "AiUsageWeekly": "Tygodniowo",
     "AiUsageRingWeekly": "Tygodniowo",

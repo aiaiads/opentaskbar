@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "AI usage providers",
     "AiUsageProviderHint": "Reads CLI sign-in files only for enabled providers. Sign in again in the CLI when needed.",
     "AiUsageUnofficialNote": "Uses unofficial endpoints; availability may change.",
+    "AiUsageLocalConsentTitle": "Allow reading your existing {0} sign-in?",
+    "AiUsageLocalConsentMessage": "To show {0} usage, OpenTaskbar needs to read the sign-in that already exists on this device: {1}. The token is used only as a Bearer credential toward {0}; it is never sent to us.\n\nChoose Yes to allow reading it and enable this widget, or No to keep the widget off. You can instead paste your own API key in the widget's settings, which needs no such permission. Until you choose Yes once, this question will appear again every time you try to enable {0}.",
     "AiUsageSession": "Session (5 h)",
     "AiUsageWeekly": "Weekly",
     "AiUsageRingWeekly": "Weekly",

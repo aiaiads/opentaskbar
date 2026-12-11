@@ -1483,6 +1483,53 @@ impl SettingsView {
         self.expanded_widget.or(self.collapsing_widget)
     }
 
+    /// Runs `then` once the user has consented to reading `wid`'s local AI
+    /// CLI sign-in. Providers without a local credential source, and
+    /// providers the user already consented to, run `then` immediately.
+    /// Otherwise a native consent dialog is shown first: accepting records
+    /// the consent (and invalidates the cached AI probe/identity so the
+    /// newly readable local sign-in is picked up), then runs `then`;
+    /// declining runs nothing, so the widget stays off and the next
+    /// activation attempt asks again.
+    pub(crate) fn with_ai_local_consent<F>(
+        &mut self,
+        wid: &'static str,
+        cx: &mut Context<Self>,
+        then: F,
+    ) where
+        F: FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    {
+        if !widgets::telemetry::ai_requires_local_consent(wid)
+            || widgets::telemetry::ai_local_consent_granted(&self.settings, wid)
+        {
+            then(self, cx);
+            return;
+        }
+        let provider_name = widgets::telemetry::ai_provider_meta(wid)
+            .map_or(wid, |meta| meta.name)
+            .to_owned();
+        let title = loc::t("AiUsageLocalConsentTitle");
+        let message = loc::t_fmt(
+            "AiUsageLocalConsentMessage",
+            &[
+                &provider_name,
+                widgets::telemetry::ai_local_credential_source_hint(wid),
+            ],
+        );
+        run_modal_then(
+            cx,
+            move || crate::ui::prompt::confirm_ai_local_consent(&title, &message),
+            move |this, accepted, cx| {
+                if accepted {
+                    widgets::telemetry::record_ai_local_consent(&mut this.settings, wid);
+                    this.invalidate_ai_identity(wid);
+                    then(this, cx);
+                }
+                cx.notify();
+            },
+        );
+    }
+
     /// Opens/closes a widget card without stacking animations. A monotonic generation
     /// prevents stale timers, and the next animation starts from the currently visible
     /// progress so a rapid reversal does not jump.

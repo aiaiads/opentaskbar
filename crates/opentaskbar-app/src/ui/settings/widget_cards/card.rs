@@ -478,11 +478,24 @@ impl SettingsView {
                 if next && !widgets::registry::hardware_install_allowed(wid) {
                     return;
                 }
-                if next && this.settings.focus_mode && wid != "clock" && wid != "focus" {
-                    this.settings.focus_mode = false;
+                if !next {
+                    this.settings.set_widget_enabled(wid, false);
+                    this.auto_save(cx);
+                    return;
                 }
-                this.settings.set_widget_enabled(wid, next);
-                this.auto_save(cx);
+                // AI providers with a local CLI sign-in ask for consent
+                // first; declining leaves the widget off and asks again on
+                // the next activation attempt.
+                this.with_ai_local_consent(wid, cx, move |this, cx| {
+                    if this.settings.focus_mode && wid != "clock" && wid != "focus" {
+                        this.settings.focus_mode = false;
+                    }
+                    this.settings.set_widget_enabled(wid, true);
+                    this.auto_save(cx);
+                    if widget_has_card_drawer(wid) && this.expanded_widget != Some(wid) {
+                        this.toggle_widget_card(wid, cx);
+                    }
+                });
             }),
         );
 
@@ -1007,6 +1020,55 @@ mod custom_widget_action_tests {
                 Some(action.error_message().as_str())
             );
         }
+    }
+
+    /// Source-order contract for the AI local-credential consent gate:
+    /// enabling an AI widget from its card switch or its placement dropdown
+    /// must ask for consent before the widget is enabled, and declining
+    /// (the helper's `if accepted` branch) must not enable anything.
+    #[test]
+    fn ai_widget_activation_asks_for_consent_before_enabling() {
+        let card = include_str!("card.rs");
+        let enable_gate = card
+            .find("with_ai_local_consent(wid, cx")
+            .expect("card switch must route activation through the consent gate");
+        let enable = card
+            .find("set_widget_enabled(wid, true)")
+            .expect("card switch must enable the widget after consent");
+        assert!(
+            enable_gate < enable,
+            "consent must be requested before the widget is enabled"
+        );
+        let disable = card
+            .find("set_widget_enabled(wid, false)")
+            .expect("disabling must stay ungated");
+        assert!(
+            disable < enable_gate,
+            "the disable path must not go through the consent dialog"
+        );
+
+        let drawer = include_str!("drawer.rs");
+        let placement_gate = drawer
+            .find("with_ai_local_consent(wid, cx")
+            .expect("placement dropdown must route activation through the consent gate");
+        assert!(
+            drawer[placement_gate..].contains("apply_widget_island_placement("),
+            "the placement must be applied only inside the consent-approved callback"
+        );
+
+        let helpers = include_str!("../model/helpers.rs");
+        let accepted = helpers
+            .find("if accepted {")
+            .expect("the consent helper must branch on the dialog answer");
+        let record = helpers[accepted..]
+            .find("record_ai_local_consent(&mut this.settings, wid)")
+            .map(|offset| accepted + offset)
+            .expect("accepting must record the consent");
+        let then = helpers[accepted..]
+            .find("then(this, cx);")
+            .map(|offset| accepted + offset)
+            .expect("the gated action must run after acceptance");
+        assert!(record < then, "consent is recorded before the action runs");
     }
 
     #[test]

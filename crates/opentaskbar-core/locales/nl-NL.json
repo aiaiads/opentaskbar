@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Aanbieders voor AI-gebruik",
     "AiUsageProviderHint": "Leest CLI-aanmeldbestanden alleen voor ingeschakelde aanbieders. Meld je indien nodig opnieuw aan via de CLI.",
     "AiUsageUnofficialNote": "Gebruikt onofficiële eindpunten; de beschikbaarheid kan veranderen.",
+    "AiUsageLocalConsentTitle": "Je {0}-aanmelding lezen toestaan?",
+    "AiUsageLocalConsentMessage": "Om het gebruik van {0} te tonen, moet OpenTaskbar de aanmelding lezen die al op dit apparaat bestaat: {1}. Het token gaat alleen als Bearer-referentie naar {0} en wordt nooit naar ons verzonden.\n\nKies Ja om te lezen en deze widget in te schakelen, of Nee om hem uit te houden. U kunt ook uw eigen API-sleutel in de widgetinstellingen plakken; daarvoor is geen toestemming nodig. Tot u eenmaal Ja kiest, verschijnt deze vraag bij elke poging om {0} in te schakelen.",
     "AiUsageSession": "Sessie (5 uur)",
     "AiUsageWeekly": "Wekelijks",
     "AiUsageRingWeekly": "Wekelijks",

@@ -1288,6 +1288,8 @@
     "AiUsageSettingsHeading": "Fornitori di utilizzo IA",
     "AiUsageProviderHint": "Legge i file di accesso CLI solo per i fornitori attivati. Accedi di nuovo nella CLI quando necessario.",
     "AiUsageUnofficialNote": "Usa endpoint non ufficiali; la disponibilità può cambiare.",
+    "AiUsageLocalConsentTitle": "Consentire la lettura del tuo accesso a {0}?",
+    "AiUsageLocalConsentMessage": "Per mostrare l’utilizzo di {0}, OpenTaskbar deve leggere l’accesso già presente su questo dispositivo: {1}. Il token viene usato solo come credenziale Bearer verso {0}; non viene mai inviato a noi.\n\nScegli Sì per consentire la lettura e attivare questo widget, oppure No per mantenerlo disattivato. In alternativa puoi incollare la tua chiave API nelle impostazioni del widget, che non richiede tale autorizzazione. Finché non scegli Sì una volta, questa domanda ricomparirà a ogni tentativo di attivare {0}.",
     "AiUsageSession": "Sessione (5 ore)",
     "AiUsageWeekly": "Settimanale",
     "AiUsageRingWeekly": "Settimanale",
