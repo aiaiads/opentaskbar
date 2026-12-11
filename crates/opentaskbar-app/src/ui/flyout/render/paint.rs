@@ -655,7 +655,7 @@ impl FlyoutState<'_> {
                         let decade_start = (*year / 10) * 10;
                         let title_str = match view {
                             CalendarView::Days => {
-                                format!("{} {}", telemetry::month_name(*month), year)
+                                telemetry::format_month_year(loc::language(), *year, *month)
                             }
                             CalendarView::Months => year.to_string(),
                             CalendarView::Years => {
@@ -2934,6 +2934,7 @@ impl FlyoutState<'_> {
                         pinned,
                         stop_id,
                         close_id,
+                        ..
                     } => {
                         let [app, pin, stop, close] = app_row_targets_for(
                             pad,

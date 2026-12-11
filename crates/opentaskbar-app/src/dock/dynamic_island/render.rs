@@ -562,14 +562,13 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// Pin toggle is drawn and clickable while hovered, expanded or pinned (Full only).
+    /// Pin toggle is drawn and clickable in expanded details only.
     pub(crate) fn pin_visible(&self) -> bool {
-        self.controls_visible()
+        self.island.expanded && self.controls_visible()
     }
 
-    /// Navigation chevrons, page dots, expand and pin controls are hidden at
-    /// rest so the widget chips own the whole capsule. The expanded detail
-    /// card and a pinned island keep their controls reachable without hover.
+    /// Page indicators are hidden at rest. Expanded and pinned islands keep
+    /// page navigation reachable without hover.
     pub(crate) fn controls_visible(&self) -> bool {
         self.current_presentation() == Presentation::Full
             && (self.pointer_inside || self.island.expanded || self.pinned)
@@ -619,10 +618,7 @@ impl DynamicIslandWindow {
                     if matches!(canonical, "clock" | "dayprogress") {
                         let spec = rt.chip_spec(id, &self.settings, self.is_dark);
                         self.dcomp
-                            .compact_island_chip_width(
-                                &spec,
-                                self.settings.clock_date_layout == ClockDateLayout::Below,
-                            )
+                            .compact_island_chip_width(&spec)
                             .unwrap_or_else(|| {
                                 rt.widget_width_dips_with_settings(id, &self.settings)
                             })
@@ -675,6 +671,7 @@ impl DynamicIslandWindow {
         let groups = match self.layout_mode() {
             DynamicIslandLayout::Paged => paged_groups(widths.len()),
             DynamicIslandLayout::Strip => {
+                // Keep the same pages when expanded detail controls take up header space.
                 let overhead = island_width_for_content(0.0, true, true) - sanitize_width(0.0);
                 let budget = (self.fixed_width_dips() - overhead).max(80.0);
                 pack_strip_pages(&widths, budget, self.strip_gap_dips())
@@ -732,13 +729,7 @@ impl DynamicIslandWindow {
         if self.island.expanded || !self.compact_layout() {
             return limit;
         }
-        compact_capsule_width(
-            widths,
-            &self.groups,
-            self.strip_gap_dips(),
-            has_expandable_content(self.page_ids.first().map(String::as_str)),
-            limit,
-        )
+        compact_capsule_width(widths, &self.groups, self.strip_gap_dips(), limit)
     }
 
     pub(crate) fn header_layout(&self) -> IslandHeaderLayout {
@@ -755,7 +746,8 @@ impl DynamicIslandWindow {
             self.height_dips(),
             self.groups.len(),
             self.current_page,
-            has_expandable_content(self.page_ids.first().map(String::as_str)),
+            self.island.expanded
+                && has_expandable_content(self.page_ids.first().map(String::as_str)),
             self.controls_visible(),
         );
         if self.waveform_timer
@@ -1265,8 +1257,7 @@ impl DynamicIslandWindow {
         }
         let presentation = self.current_presentation();
         self.sync_presentation_nodes(presentation);
-        // Hover / expanded / pinned change the content viewport width; keep the
-        // clip and page offsets in lockstep with the layout used for drawing.
+        // Keep the clip and page offsets in lockstep with the layout used for drawing.
         self.update_viewport_clip();
         if self.slide_anim.is_none() && !self.is_dragging {
             self.slide_offset_px = -(self.current_page as f32) * self.viewport_width_px();
@@ -1529,14 +1520,11 @@ impl DynamicIslandWindow {
                         .runtime
                         .get()
                         .chip_spec(id, &self.settings, self.is_dark);
-                    // No hover effect on island chips (maintainer call):
-                    // only the pressed state renders differently. Hover is
-                    // still tracked for cursor feedback in pointer handling.
-                    let interaction = if self.pressed_chip == Some(idx) {
-                        WidgetInteraction::Pressed(self.hovered_widget_sub)
-                    } else {
-                        WidgetInteraction::Idle
-                    };
+                    // No hover or press background effect on island chips
+                    // (maintainer call): hover and press stay tracked in
+                    // pointer handling for cursor feedback and click/swipe
+                    // dispatch, but the chip surface always renders idle.
+                    let interaction = WidgetInteraction::Idle;
                     spec.write_cache_key(&mut key);
                     let (w, h) = (r - l, b - t);
                     let _ = write!(key, "|{w:.1}|{h:.1}|{dpi}|{}|{interaction:?}", self.is_dark);
@@ -1701,9 +1689,11 @@ impl DynamicIslandWindow {
                 let weekday_text = widgets::telemetry::weekday_name(
                     widgets::telemetry::weekday_of(info.year, info.month, info.day),
                 );
-                let month_full = loc::t(widgets::telemetry::month_key(info.month));
-                let date_text = format!("{} {} {}", info.day, month_full, info.year);
-                let month_year_label = format!("{} {}", month_full, info.year);
+                let culture = loc::language();
+                let date_text =
+                    widgets::telemetry::format_long_date(culture, info.year, info.month, info.day);
+                let month_year_label =
+                    widgets::telemetry::format_month_year(culture, info.year, info.month);
                 let (day_ratio, _, _, left_hrs) = widgets::telemetry::day_progress_metrics();
                 let day_progress_text = format!(
                     "{} · {}",

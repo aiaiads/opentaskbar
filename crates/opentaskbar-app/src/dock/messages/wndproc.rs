@@ -1538,7 +1538,7 @@ impl DockState {
                 wid,
                 secondary_label,
                 &self.all_monitors,
-                false,
+                None,
                 can_move_earlier,
                 can_move_later,
                 &self.settings,
@@ -1663,7 +1663,9 @@ impl DockState {
                 }
                 WidgetContextAction::OpenSettings => spawn_settings_for_widget(wid),
                 WidgetContextAction::Dock(act) => self.execute_context_action(act),
-                WidgetContextAction::None => {}
+                WidgetContextAction::ToggleIslandDetails
+                | WidgetContextAction::ToggleIslandPin
+                | WidgetContextAction::None => {}
             }
             return;
         }

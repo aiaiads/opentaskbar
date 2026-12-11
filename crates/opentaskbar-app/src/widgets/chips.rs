@@ -76,7 +76,6 @@ pub struct MediaChipHint {
     pub ambient_accent: Option<Rgb>,
 }
 
-pub static CHIP_CLOCK_BELOW: AtomicBool = AtomicBool::new(false);
 pub static CHIP_FOCUS_IS_BREAK: AtomicBool = AtomicBool::new(false);
 pub static CHIP_FOCUS_RATIO_BITS: AtomicU32 = AtomicU32::new(0);
 pub static CHIP_COUNTDOWN_RATIO_BITS: AtomicU32 = AtomicU32::new(0);
@@ -84,14 +83,6 @@ pub static CHIP_MEDIA_HINT: LazyLock<Mutex<MediaChipHint>> =
     LazyLock::new(|| Mutex::new(MediaChipHint::default()));
 pub static CHIP_STORAGE_RATIOS: LazyLock<Mutex<HashMap<String, f32>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
-
-pub fn set_chip_clock_below(below: bool) {
-    CHIP_CLOCK_BELOW.store(below, Ordering::Relaxed);
-}
-
-pub fn chip_clock_below() -> bool {
-    CHIP_CLOCK_BELOW.load(Ordering::Relaxed)
-}
 
 pub fn set_chip_focus_hint(is_break: bool, ratio: f32) {
     CHIP_FOCUS_IS_BREAK.store(is_break, Ordering::Relaxed);
@@ -499,13 +490,17 @@ impl WidgetRuntime {
             "clock" => {
                 let info = telemetry::local_clock_info();
                 let (time, date) = telemetry::format_clock(&info, settings);
-                set_chip_clock_below(settings.clock_date_layout == ClockDateLayout::Below);
-                let weekday = if clock_weekday_is_redundant(&date, &info.weekday_short) {
+                let weekday = if matches!(
+                    settings.date_style,
+                    opentaskbar_core::settings::ClockDateStyle::DayAndShortDate
+                        | opentaskbar_core::settings::ClockDateStyle::MonthDayWeekday
+                ) {
                     String::new()
                 } else {
                     info.weekday_short
                 };
                 WidgetChipSpec::Clock {
+                    layout: settings.clock_date_layout,
                     sky_time: SkyTime::from_minutes(info.hour * 60 + info.minute),
                     time,
                     date,
@@ -541,6 +536,7 @@ impl WidgetRuntime {
                         SkyTime::default()
                     },
                     available,
+                    icon_only: weather_icon_only(settings),
                     icon_color,
                     kind: snap.kind,
                     temp: formatted_temp,

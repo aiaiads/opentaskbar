@@ -240,6 +240,7 @@ pub fn widget_shrink_factors(
     overflow_dips: f32,
     bias: i32,
     widget_fit_scale: f32,
+    clock_min_width_dips: f32,
 ) -> HashMap<&'static str, f32> {
     let mut out = HashMap::new();
     if !overflow_dips.is_finite() || overflow_dips <= 0.5 || widths.is_empty() {
@@ -270,6 +271,7 @@ pub fn widget_shrink_factors(
             continue;
         }
         let widget_scale = match id {
+            "clock" => scale.max(clock_min_width_dips * widget_fit_scale / width),
             "stopwatch" => scale.max(crate::widgets::STOPWATCH_MIN_WIDTH_DIPS / width),
             "quicksettings" => {
                 scale.max(layout::QUICK_SETTINGS_MIN_WIDTH_DIPS * widget_fit_scale / width)
@@ -307,7 +309,7 @@ fn compact_stopwatch_has_room_for_minutes_and_seconds() {
     };
 
     let full_width = 132.0;
-    let scales = widget_shrink_factors(&[("stopwatch", full_width)], 100.0, 10, 1.0);
+    let scales = widget_shrink_factors(&[("stopwatch", full_width)], 100.0, 10, 1.0, 0.0);
     let compact_width = full_width * scales["stopwatch"];
     assert!((compact_width - STOPWATCH_MIN_WIDTH_DIPS).abs() < 0.01);
     let available = compact_width
@@ -325,11 +327,27 @@ fn quick_settings_overflow_respects_compact_width_at_each_dock_scale() {
     for fit in [0.4, 0.5, 1.0] {
         let full_width = 216.0 * fit;
         let compact_width = 216.0 * 0.82 * fit;
-        let scales = widget_shrink_factors(&[("quicksettings", full_width)], 100.0, 10, fit);
+        let scales = widget_shrink_factors(&[("quicksettings", full_width)], 100.0, 10, fit, 0.0);
         assert!((full_width * scales["quicksettings"] - compact_width).abs() < 0.001);
 
         // Explicit compact density already uses the minimum, so it cannot save more space.
-        let scales = widget_shrink_factors(&[("quicksettings", compact_width)], 100.0, 10, fit);
+        let scales =
+            widget_shrink_factors(&[("quicksettings", compact_width)], 100.0, 10, fit, 0.0);
+        assert!(scales.is_empty());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn clock_overflow_preserves_the_measured_text_width() {
+    for fit in [0.5, 1.0] {
+        let min_width = 164.0;
+        let full_width = 180.0 * fit;
+        let scales = widget_shrink_factors(&[("clock", full_width)], 100.0, 10, fit, min_width);
+        assert!((full_width * scales["clock"] - min_width * fit).abs() < 0.001);
+
+        let compact = min_width * fit;
+        let scales = widget_shrink_factors(&[("clock", compact)], 100.0, 10, fit, min_width);
         assert!(scales.is_empty());
     }
 }

@@ -154,6 +154,8 @@ fn dynamic_width_helpers_adapt_to_settings_and_counts() {
     use opentaskbar_core::settings::{ClockDateLayout, ClockDateStyle};
     let mut s = DockSettings::default();
     let base = clock_width_dips(&s);
+    s.clock_date_layout = ClockDateLayout::DateFirst;
+    assert_eq!(clock_width_dips(&s), base);
     s.clock_show_seconds = true;
     assert!(clock_width_dips(&s) > base);
     s.clock_date_layout = ClockDateLayout::Below;
@@ -161,7 +163,7 @@ fn dynamic_width_helpers_adapt_to_settings_and_counts() {
     s.date_style = ClockDateStyle::Hidden;
     assert!(clock_width_dips(&s) <= 122.0);
     assert_eq!(weather_width_dips(false), 196.0);
-    assert_eq!(weather_width_dips(true), 152.0);
+    assert_eq!(weather_width_dips(true), 120.0);
     assert_eq!(prayer_width_dips(false), 152.0);
     assert_eq!(prayer_width_dips(true), 90.0);
     // The full chip keeps the sparkline lanes (painted from 110 DIPs up); compact drops them.

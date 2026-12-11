@@ -783,6 +783,8 @@ const MENU_ISLAND_ALL: u32 = 5100;
 const MENU_ISLAND_TASKBAR: u32 = 5101;
 const MENU_ISLAND_MOVE_EARLIER: u32 = 5102;
 const MENU_ISLAND_MOVE_LATER: u32 = 5103;
+const MENU_ISLAND_TOGGLE_DETAILS: u32 = 5104;
+const MENU_ISLAND_TOGGLE_PIN: u32 = 5105;
 const MENU_ISLAND_DISPLAY_BASE: u32 = 5200;
 const MENU_ISLAND_DISPLAY_MAX: u32 = 5299;
 
@@ -797,6 +799,8 @@ pub enum WidgetContextAction {
     MoveToTaskbar,
     MoveEarlier,
     MoveLater,
+    ToggleIslandDetails,
+    ToggleIslandPin,
     Dock(ContextAction),
 }
 
@@ -819,11 +823,12 @@ fn widget_menu_entries(
     widget_id: &str,
     secondary_label: Option<&str>,
     monitors: &[MonitorInfo],
-    in_island: bool,
+    island_expanded: Option<bool>,
     can_move_earlier: bool,
     can_move_later: bool,
     settings: &DockSettings,
 ) -> Vec<MenuEntry> {
+    let in_island = island_expanded.is_some();
     let current_target = settings
         .dynamic_island_placements
         .iter()
@@ -876,6 +881,27 @@ fn widget_menu_entries(
         MenuIcon::Settings,
         widget_settings_menu_label(widget_id),
     )];
+    if let Some(expanded) = island_expanded {
+        entries.push(MenuEntry::item(
+            MENU_ISLAND_TOGGLE_DETAILS,
+            MenuIcon::Layers,
+            loc::t(if expanded {
+                "DynamicIslandCollapse"
+            } else {
+                "DynamicIslandExpand"
+            }),
+        ));
+        let pin_label = loc::t("DynamicIslandPin");
+        entries.push(MenuEntry::item(
+            MENU_ISLAND_TOGGLE_PIN,
+            MenuIcon::Pin,
+            if settings.dynamic_island_pinned() {
+                format!("✓ {pin_label}")
+            } else {
+                pin_label
+            },
+        ));
+    }
     if !placement_items.is_empty() {
         entries.push(MenuEntry::submenu(
             MenuIcon::Monitor,
@@ -934,6 +960,8 @@ fn map_widget_context_action(id: u32) -> WidgetContextAction {
         MENU_ISLAND_TASKBAR => WidgetContextAction::MoveToTaskbar,
         MENU_ISLAND_MOVE_EARLIER => WidgetContextAction::MoveEarlier,
         MENU_ISLAND_MOVE_LATER => WidgetContextAction::MoveLater,
+        MENU_ISLAND_TOGGLE_DETAILS => WidgetContextAction::ToggleIslandDetails,
+        MENU_ISLAND_TOGGLE_PIN => WidgetContextAction::ToggleIslandPin,
         id @ MENU_ISLAND_DISPLAY_BASE..=MENU_ISLAND_DISPLAY_MAX => {
             WidgetContextAction::PlaceOnDisplay((id - MENU_ISLAND_DISPLAY_BASE) as usize)
         }
@@ -951,7 +979,7 @@ pub fn show_widget_context_menu(
     widget_id: &str,
     secondary_label: Option<&str>,
     monitors: &[MonitorInfo],
-    in_island: bool,
+    island_expanded: Option<bool>,
     can_move_earlier: bool,
     can_move_later: bool,
     settings: &DockSettings,
@@ -961,7 +989,7 @@ pub fn show_widget_context_menu(
         widget_id,
         secondary_label,
         monitors,
-        in_island,
+        island_expanded,
         can_move_earlier,
         can_move_later,
         settings,

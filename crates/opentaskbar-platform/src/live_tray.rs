@@ -359,6 +359,12 @@ impl LiveTrayStore {
                     pid,
                     exe_path: exe_path.clone(),
                 });
+                // NIM_SETVERSION applies to the current registration. An add
+                // starts with the legacy default until its new version arrives.
+                if event.message == NIM_ADD {
+                    entry.version = 0;
+                    entry.callback_message = 0;
+                }
 
                 if event.hwnd != 0 {
                     entry.hwnd = event.hwnd;

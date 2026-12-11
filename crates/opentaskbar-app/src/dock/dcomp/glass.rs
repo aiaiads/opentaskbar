@@ -1,6 +1,9 @@
 // Legacy Win32/DirectComposition/GPUI FFI glue; new unsafe blocks must carry SAFETY comments.
 #![allow(clippy::borrow_as_ptr, clippy::undocumented_unsafe_blocks)]
 use crate::dock::dcomp::*;
+use windows::Win32::Graphics::DirectComposition::{
+    DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, DCOMPOSITION_BORDER_MODE_HARD,
+};
 
 /// Contrast halo drawn behind a single-colour glyph icon, as its own surface
 /// on a visual behind the glyph visual. Sized and positioned exactly like the
@@ -198,6 +201,19 @@ impl DcompEngine {
         let left = self.create_node()?;
         let center = self.create_node()?;
         let right = self.create_node()?;
+        // The rounded outline already has Direct2D antialiasing in the textures.
+        // Antialiasing the visual edges independently can expose the desktop at
+        // the cap/center joins. The center has only one texel along the stretch
+        // axis, so it does not need linear interpolation either.
+        // SAFETY: These visuals were created on this UI thread above.
+        unsafe {
+            for node in [&left, &center, &right] {
+                node.visual.SetBorderMode(DCOMPOSITION_BORDER_MODE_HARD)?;
+            }
+            center.visual.SetBitmapInterpolationMode(
+                DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+            )?;
+        }
         left.set_content(Some(&left_surf));
         center.set_content(Some(&center_surf));
         right.set_content(Some(&right_surf));

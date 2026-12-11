@@ -222,6 +222,7 @@ pub enum ClockDateLayout {
     #[default]
     Beside,
     Below,
+    DateFirst,
     /// Unrecognised value written by another build; behaves as the default.
     #[serde(other)]
     Unknown,

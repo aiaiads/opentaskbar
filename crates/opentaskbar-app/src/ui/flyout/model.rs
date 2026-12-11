@@ -163,7 +163,7 @@ pub struct FlyoutOptions {
 /// Window class of every dock flyout.
 pub const FLYOUT_CLASS_NAME: &str = "OpenTaskBarFlyout";
 /// Class style of every dock flyout: deliberately without `CS_DROPSHADOW`.
-pub const FLYOUT_CLASS_STYLE: u32 = 0;
+pub const FLYOUT_CLASS_STYLE: u32 = windows_sys::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
 
 impl Default for FlyoutOptions {
     fn default() -> Self {
@@ -414,12 +414,76 @@ pub enum FlyoutAction {
     Secondary(u32),
 }
 
+/// Row identity across a native mouse click sequence. Windows owns the time
+/// and distance thresholds, so the first release can be delivered immediately.
+#[derive(Default)]
+pub(crate) struct TrayClickState {
+    last_released: Option<u32>,
+    double_pressed: Option<u32>,
+}
+
+impl TrayClickState {
+    /// Preserve a gesture through a refresh only when its row has an
+    /// unambiguous identity in both snapshots.
+    pub(crate) fn remap_rows(&mut self, previous: &FlyoutSpec, next: &FlyoutSpec) {
+        let remap = |id| {
+            let identity = previous.blocks.iter().find_map(|block| match block {
+                FlyoutBlock::AppRow {
+                    id: row_id,
+                    identity: Some(identity),
+                    ..
+                } if *row_id == id => Some(identity),
+                _ => None,
+            })?;
+            let unique_id = |spec: &FlyoutSpec| {
+                let mut matches = spec.blocks.iter().filter_map(|block| match block {
+                    FlyoutBlock::AppRow {
+                        id,
+                        identity: Some(key),
+                        ..
+                    } if key == identity => Some(*id),
+                    _ => None,
+                });
+                let id = matches.next()?;
+                matches.next().is_none().then_some(id)
+            };
+            if unique_id(previous) != Some(id) {
+                return None;
+            }
+            unique_id(next)
+        };
+        self.last_released = self.last_released.and_then(remap);
+        self.double_pressed = self.double_pressed.and_then(remap);
+    }
+
+    pub(crate) fn press(&mut self, hit: Option<u32>, double_click: bool) {
+        self.double_pressed = self
+            .last_released
+            .take()
+            .filter(|&id| double_click && hit == Some(id));
+    }
+
+    pub(crate) fn release(&mut self, hit: Option<u32>) -> Option<LiveEvent> {
+        let double_pressed = self.double_pressed.take();
+        self.last_released = None;
+        let id = hit?;
+        if double_pressed == Some(id) {
+            Some(LiveEvent::DoubleClick(id))
+        } else {
+            self.last_released = Some(id);
+            Some(LiveEvent::Click(id))
+        }
+    }
+}
+
 /// Interactive event dispatched to live flyouts (`show_flyout_live`).
 ///
 /// Not `Copy`: `TextCommit` owns the committed text (C2 contract with WS-C widgets).
 #[derive(Clone, Debug)]
 pub enum LiveEvent {
     Click(u32),
+    /// A native mouse double-click on the primary area of a tray row.
+    DoubleClick(u32),
     /// Periodic WM_TIMER tick for widgets with time-varying state (WS-7). The
     /// callback answers with `LiveOutcome::Update(spec)` from `live_spec()`.
     Update,
@@ -481,8 +545,9 @@ pub enum LiveEvent {
     },
 }
 
-/// Result of handling a `LiveEvent`: either replace the flyout spec in place or close cleanly.
+/// Result of handling a `LiveEvent`: keep, update, or close the flyout.
 pub enum LiveOutcome {
+    KeepOpen,
     Update(FlyoutSpec),
     Close,
     CloseImmediately,
@@ -498,6 +563,7 @@ pub fn resolve_live_outcome(
     is_tick: bool,
 ) -> Option<FlyoutSpec> {
     match outcome {
+        LiveOutcome::KeepOpen => Some(current.clone()),
         LiveOutcome::Update(mut spec) => {
             if is_tick {
                 preserve_calendar_navigation(current, &mut spec);
@@ -741,6 +807,8 @@ pub enum FlyoutBlock {
     /// four-pill geometry.
     AppRow {
         id: u32,
+        /// Tray gesture identity, independent of the positional action id.
+        identity: Option<String>,
         title: String,
         icon: Option<FlyoutIcon>,
         pin_id: u32,

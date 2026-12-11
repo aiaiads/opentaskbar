@@ -531,7 +531,7 @@ fn fullscreen_hides_the_dock_only_while_it_owns_the_foreground() {
 #[test]
 fn widget_context_menu_exposes_open_settings_above_remove() {
     let settings = DockSettings::default();
-    let entries = widget_menu_entries("clock", None, &[], false, false, false, &settings);
+    let entries = widget_menu_entries("clock", None, &[], None, false, false, &settings);
 
     let settings_idx = entries
         .iter()
@@ -596,6 +596,58 @@ fn widget_context_menu_exposes_open_settings_above_remove() {
         "widget menu must not contain dock-only Restore"
     );
     assert!(ids.contains(&MENU_EXIT), "widget menu keeps Quit");
+    assert!(!ids.contains(&super::MENU_ISLAND_TOGGLE_DETAILS));
+    assert!(!ids.contains(&super::MENU_ISLAND_TOGGLE_PIN));
+}
+
+#[test]
+fn island_widget_menu_exposes_details_and_pin_in_both_states() {
+    use super::{MENU_ISLAND_TOGGLE_DETAILS, MENU_ISLAND_TOGGLE_PIN};
+
+    let mut settings = DockSettings::default();
+    for expanded in [false, true] {
+        for pinned in [false, true] {
+            settings.set_dynamic_island_pinned(pinned);
+            let entries = widget_menu_entries(
+                "battery",
+                None,
+                &[],
+                Some(expanded),
+                false,
+                false,
+                &settings,
+            );
+            let details_label = loc::t(if expanded {
+                "DynamicIslandCollapse"
+            } else {
+                "DynamicIslandExpand"
+            });
+            let pin_label = loc::t("DynamicIslandPin");
+            let pin_label = if pinned {
+                format!("✓ {pin_label}")
+            } else {
+                pin_label
+            };
+            assert!(entries.iter().any(|entry| matches!(
+                entry,
+                MenuEntry::Item { id, label, .. }
+                    if *id == MENU_ISLAND_TOGGLE_DETAILS && *label == details_label
+            )));
+            assert!(entries.iter().any(|entry| matches!(
+                entry,
+                MenuEntry::Item { id, label, .. }
+                    if *id == MENU_ISLAND_TOGGLE_PIN && *label == pin_label
+            )));
+        }
+    }
+    assert_eq!(
+        map_widget_context_action(MENU_ISLAND_TOGGLE_DETAILS),
+        WidgetContextAction::ToggleIslandDetails
+    );
+    assert_eq!(
+        map_widget_context_action(MENU_ISLAND_TOGGLE_PIN),
+        WidgetContextAction::ToggleIslandPin
+    );
 }
 
 #[test]

@@ -2241,9 +2241,14 @@ fn tray_group_trails_only_behind_every_visible_widget() {
         &order(&["widget:Clock", "tray-group", "widget:Audio"]),
         &widgets
     ));
-    // An unlisted visible widget resolves after the group.
-    assert!(!tray_group_trails(
+    // An unlisted visible widget joins before the group, retaining divider room.
+    assert!(tray_group_trails(
         &order(&["widget:Clock", "tray-group"]),
+        &widgets
+    ));
+    // A widget explicitly placed after the group still moves it inline.
+    assert!(!tray_group_trails(
+        &order(&["tray-group", "widget:Audio"]),
         &widgets
     ));
 }
@@ -2763,6 +2768,17 @@ fn tray_group_cell_resolves_between_the_saved_widgets() {
     assert_eq!(
         ordered(cells, &["widget:Clock"]),
         ["widget:Clock", "widget:Audio", "tray-group"]
+    );
+
+    // A newly visible clock also joins before an explicitly saved trailing tray.
+    let cells = vec![
+        cell(ContentItem::Widget(0), "widget:Audio", 0.0),
+        cell(ContentItem::Widget(1), "widget:Clock", 10.0),
+        cell(ContentItem::Tray, TRAY_GROUP_TOKEN, 20.0),
+    ];
+    assert_eq!(
+        ordered(cells, &["widget:Audio", "tray-group"]),
+        ["widget:Audio", "widget:Clock", "tray-group"]
     );
 }
 

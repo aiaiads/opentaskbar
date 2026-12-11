@@ -2435,20 +2435,20 @@ fn burn_in_shift_cycles_one_pixel_steps_only_when_enabled() {
 #[test]
 fn shrink_priority_compacts_lowest_priority_widgets_first() {
     let widths = [("clock", 120.0), ("media", 314.0), ("weather", 168.0)];
-    assert!(widget_shrink_factors(&widths, 0.0, 0, 1.0).is_empty());
-    assert!(widget_shrink_factors(&widths, f32::NAN, 0, 1.0).is_empty());
+    assert!(widget_shrink_factors(&widths, 0.0, 0, 1.0, 0.0).is_empty());
+    assert!(widget_shrink_factors(&widths, f32::NAN, 0, 1.0, 0.0).is_empty());
     // A small overflow compacts only Media (priority 10) at the 0.84 scale.
-    let small = widget_shrink_factors(&widths, 20.0, 0, 1.0);
+    let small = widget_shrink_factors(&widths, 20.0, 0, 1.0, 0.0);
     assert_eq!(small.len(), 1);
     assert!((small["media"] - 0.84).abs() < 0.001);
     // A larger overflow continues with Weather (15) before Clock (80).
-    let large = widget_shrink_factors(&widths, 70.0, 0, 1.0);
+    let large = widget_shrink_factors(&widths, 70.0, 0, 1.0, 0.0);
     assert!(large.contains_key("media") && large.contains_key("weather"));
     assert!(!large.contains_key("clock"));
     // Positive bias compacts harder; negative bias is gentler and protects Clock.
-    let hard = widget_shrink_factors(&widths, 20.0, 5, 1.0);
+    let hard = widget_shrink_factors(&widths, 20.0, 5, 1.0, 0.0);
     assert!(hard["media"] < 0.84);
-    let gentle = widget_shrink_factors(&widths, 10_000.0, -3, 1.0);
+    let gentle = widget_shrink_factors(&widths, 10_000.0, -3, 1.0, 0.0);
     assert!(gentle.values().all(|scale| *scale > 0.84));
     assert!(!gentle.contains_key("clock"), "priority 80 > ceiling 76");
 }
@@ -2468,7 +2468,7 @@ fn full_density_widgets_are_excluded_from_automatic_overflow_shrinking() {
 
     let candidates = widget_shrink_candidates(&settings, &widths);
     assert_eq!(candidates, [("media", 314.0)]);
-    let factors = widget_shrink_factors(&candidates, 40.0, 0, 1.0);
+    let factors = widget_shrink_factors(&candidates, 40.0, 0, 1.0, 0.0);
     assert!(factors.contains_key("media"));
     assert!(!factors.contains_key("clock"));
     assert!(!factors.contains_key("weather"));
@@ -4840,8 +4840,9 @@ fn shell_button_colors_are_independent_and_fall_back_to_the_theme() {
 #[test]
 fn dock_surface_key_tracks_quarter_hours_and_visible_clock_seconds_independently() {
     use crate::dock::dynamic_island::SkyTime;
-    let key = |minutes, time: &str| {
+    let key = |minutes, time: &str, layout| {
         let spec = dcomp::WidgetChipSpec::Clock {
+            layout,
             sky_time: SkyTime::from_minutes(minutes),
             time: time.to_owned(),
             date: String::new(),
@@ -4851,9 +4852,12 @@ fn dock_surface_key_tracks_quarter_hours_and_visible_clock_seconds_independently
         spec.write_cache_key(&mut key);
         key
     };
-    assert_eq!(key(600, "10:00"), key(614, "10:00"));
-    assert_ne!(key(614, "10:00"), key(615, "10:00"));
-    assert_ne!(key(600, "10:00:00"), key(600, "10:00:01"));
+    use opentaskbar_core::settings::ClockDateLayout::{Below, Beside, DateFirst};
+    assert_eq!(key(600, "10:00", Beside), key(614, "10:00", Beside));
+    assert_ne!(key(614, "10:00", Beside), key(615, "10:00", Beside));
+    assert_ne!(key(600, "10:00:00", Beside), key(600, "10:00:01", Beside));
+    assert_ne!(key(600, "10:00", Beside), key(600, "10:00", DateFirst));
+    assert_ne!(key(600, "10:00", Beside), key(600, "10:00", Below));
 }
 
 #[test]

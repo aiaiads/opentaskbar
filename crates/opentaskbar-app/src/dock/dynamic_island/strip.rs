@@ -207,16 +207,20 @@ pub fn group_content_width(widths: &[f32], group: &[usize], gap: f32) -> f32 {
     chips + gap * group.len().saturating_sub(1) as f32
 }
 
-/// Width of each symmetric control cluster (`pin` on the left, `expand` on the right).
+/// Width of each symmetric detail control cluster (pin on the left, collapse on the right).
 /// Paging uses drag/scroll/dots rather than arrow buttons. Both sides reserve the
 /// same width so the content is always centered.
-pub fn island_side_cluster_dips(_has_paging: bool, has_expand: bool) -> f32 {
-    if has_expand { EXPAND_BUTTON_DIPS } else { 0.0 }
+pub fn island_side_cluster_dips(_has_paging: bool, detail_controls: bool) -> f32 {
+    if detail_controls {
+        EXPAND_BUTTON_DIPS
+    } else {
+        0.0
+    }
 }
 
-/// Compact island width for `content_dips` of chips: symmetric padding and clusters.
-pub fn island_width_for_content(content_dips: f32, has_paging: bool, has_expand: bool) -> f32 {
-    let side = island_side_cluster_dips(has_paging, has_expand);
+/// Island width for `content_dips` of chips, with optional expanded detail controls.
+pub fn island_width_for_content(content_dips: f32, has_paging: bool, detail_controls: bool) -> f32 {
+    let side = island_side_cluster_dips(has_paging, detail_controls);
     let gaps = if side > 0.0 {
         CONTROL_GAP_DIPS * 2.0
     } else {
@@ -225,21 +229,28 @@ pub fn island_width_for_content(content_dips: f32, has_paging: bool, has_expand:
     HEADER_PAD_X_DIPS * 2.0 + side * 2.0 + gaps + sanitize_width(content_dips)
 }
 
-/// Reserve the largest packed page (including hover controls) so paging and
-/// hovering do not require a window resize.
+fn page_dots_width(page_count: usize) -> f32 {
+    let visible = page_count.min(MAX_VISIBLE_DOTS);
+    if visible <= 1 {
+        return 0.0;
+    }
+    ACTIVE_DOT_W_DIPS + (DOT_DIPS + DOT_GAP_DIPS) * (visible - 1) as f32
+}
+
+/// Fit the largest packed page with padding and enough room for page dots
+/// between the rounded ends, so hovering does not resize the capsule.
 pub(crate) fn compact_capsule_width(
     widths: &[f32],
     groups: &[Vec<usize>],
     gap: f32,
-    has_expand: bool,
     limit: f32,
 ) -> f32 {
     let content = groups
         .iter()
         .map(|group| group_content_width(widths, group, gap))
         .fold(0.0_f32, f32::max);
-    island_width_for_content(content, groups.len() > 1, has_expand)
-        .clamp(MIN_COMPACT_WIDTH_DIPS.min(limit), limit)
+    let minimum = page_dots_width(groups.len()) + COMPACT_HEIGHT_DIPS;
+    island_width_for_content(content, groups.len() > 1, false).clamp(minimum.min(limit), limit)
 }
 
 /// Header geometry shared by the renderer and the hit tester.
@@ -250,9 +261,7 @@ pub struct IslandHeaderLayout {
     pub prev: Option<DipRect>,
     pub next: Option<DipRect>,
     pub expand: Option<DipRect>,
-    /// Pin toggle slot mirrored opposite the expand chevron. Always reserved (no layout
-    /// shift); drawn only while the island is expanded, hovered or pinned, and otherwise
-    /// home of the media waveform.
+    /// Pin toggle slot mirrored opposite the collapse chevron in expanded details.
     pub pin: Option<DipRect>,
     /// `(absolute page index, visual rect)`; the active page is a 14×6 DIP pill.
     pub dots: Vec<(usize, DipRect)>,
@@ -266,37 +275,32 @@ impl IslandHeaderLayout {
     }
 }
 
-/// Symmetric header: `[pad][‹ 28][gap][content][gap][› 28][expand 24][pad]`, with the
-/// left cluster as wide as the right one. Page dots sit centered under the content.
-/// Controls are always reserved, so callers that do not track hover keep the
-/// classic layout.
+/// Symmetric header with optional detail controls and centered page dots.
 pub fn island_header_layout(
     width_dips: f32,
     header_h: f32,
     page_count: usize,
     current_page: usize,
-    has_expand: bool,
+    detail_controls: bool,
 ) -> IslandHeaderLayout {
     island_header_layout_with_controls(
         width_dips,
         header_h,
         page_count,
         current_page,
-        has_expand,
+        detail_controls,
         true,
     )
 }
 
-/// Same header, but `controls_visible = false` removes the side clusters and
-/// page dots so the widget chips use the full capsule width. The capsule's
-/// outer width is unchanged: only the content viewport grows. Renderer and hit
-/// tester must pass the same flag, otherwise invisible buttons stay clickable.
+/// Page dots follow control visibility, independently of the detail control slots.
+/// Renderer and hit tester use the same layout to keep invisible controls unreachable.
 pub fn island_header_layout_with_controls(
     width_dips: f32,
     header_h: f32,
     page_count: usize,
     current_page: usize,
-    has_expand: bool,
+    detail_controls: bool,
     controls_visible: bool,
 ) -> IslandHeaderLayout {
     island_header_layout_for_height(
@@ -305,7 +309,7 @@ pub fn island_header_layout_with_controls(
         header_h,
         page_count,
         current_page,
-        has_expand,
+        detail_controls,
         controls_visible,
     )
 }
@@ -320,7 +324,7 @@ pub fn island_header_layout_for_height(
     total_h: f32,
     page_count: usize,
     current_page: usize,
-    has_expand: bool,
+    detail_controls: bool,
     controls_visible: bool,
 ) -> IslandHeaderLayout {
     let width = if width_dips.is_finite() {
@@ -340,21 +344,22 @@ pub fn island_header_layout_for_height(
     };
     let has_paging = page_count > 1;
     let show_controls = controls_visible;
-    let side = island_side_cluster_dips(has_paging && show_controls, has_expand && show_controls);
+    let show_detail_controls = detail_controls && show_controls;
+    let side = island_side_cluster_dips(has_paging, show_detail_controls);
     let gap = if side > 0.0 { CONTROL_GAP_DIPS } else { 0.0 };
     let content_left = (HEADER_PAD_X_DIPS + side + gap).min(width * 0.5);
     let content_right = (width - HEADER_PAD_X_DIPS - side - gap).max(content_left + 1.0);
     let btn_h = 32.0_f32.min(header_h - 8.0);
     let btn_top = (header_h - btn_h) * 0.5;
     let prev = None;
-    let pin = (has_expand && show_controls).then_some((
+    let pin = show_detail_controls.then_some((
         HEADER_PAD_X_DIPS,
         btn_top,
         HEADER_PAD_X_DIPS + EXPAND_BUTTON_DIPS,
         btn_top + btn_h,
     ));
     let right_x = width - HEADER_PAD_X_DIPS;
-    let expand = (has_expand && show_controls).then_some((
+    let expand = show_detail_controls.then_some((
         right_x - EXPAND_BUTTON_DIPS,
         btn_top,
         right_x,
@@ -384,9 +389,7 @@ pub fn island_header_layout_for_height(
         let first = current
             .saturating_sub(visible / 2)
             .min(page_count - visible);
-        let total_w = ACTIVE_DOT_W_DIPS
-            + DOT_DIPS * (visible - 1) as f32
-            + DOT_GAP_DIPS * (visible - 1) as f32;
+        let total_w = page_dots_width(page_count);
         let mut x = if dots_at_bottom {
             (width - total_w) * 0.5
         } else {

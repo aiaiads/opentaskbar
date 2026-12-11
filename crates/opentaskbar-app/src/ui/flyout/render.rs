@@ -69,6 +69,7 @@ pub struct FlyoutState<'a> {
     pub(crate) content_h_px: i32,
     pub(crate) scroll_y: i32,
     pub(crate) targets: Vec<HitTarget>,
+    pub(crate) tray_click: TrayClickState,
     pub(crate) hovered_id: Option<u32>,
     /// Animated `0..=1` hover intensity per target id, stepped by the existing animation timer
     /// so slider thumbs grow/shrink smoothly instead of snapping. Pruned to live targets.
