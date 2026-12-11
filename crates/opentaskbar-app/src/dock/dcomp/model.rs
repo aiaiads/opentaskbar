@@ -304,6 +304,7 @@ pub enum WidgetChipSpec {
     Weather {
         sky_time: crate::dock::dynamic_island::SkyTime,
         available: bool,
+        icon_only: bool,
         icon_color: Rgb,
         kind: crate::widgets::WeatherKind,
         temp: String,

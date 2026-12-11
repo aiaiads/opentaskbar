@@ -1175,13 +1175,22 @@ pub fn weather_width_dips(compact: bool) -> f32 {
     if compact { 120.0 } else { 196.0 }
 }
 
-/// Whether the Weather chip uses its compact layout. The per-widget switch
-/// and the shared density setting both feed this one decision, matching the dock.
+/// The dedicated weather switch hides the place, condition and daily range.
 #[must_use]
-pub fn weather_compact(settings: &DockSettings) -> bool {
+pub fn weather_icon_only(settings: &DockSettings) -> bool {
     setting_bool(settings, "WeatherCompactMode", false)
-        || opentaskbar_core::settings::resolve_widget_density(settings, "weather")
-            == opentaskbar_core::settings::WidgetDensityMode::Compact
+}
+
+/// Resolve the icon-only switch independently of the shared widget density.
+pub fn weather_width_dips_for(settings: &DockSettings) -> f32 {
+    if weather_icon_only(settings) {
+        90.0
+    } else {
+        weather_width_dips(
+            opentaskbar_core::settings::resolve_widget_density(settings, "weather")
+                == opentaskbar_core::settings::WidgetDensityMode::Compact,
+        )
+    }
 }
 
 /// Weather chips only have room for the Hi/Lo range at the full 196 DIP layout.

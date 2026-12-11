@@ -1352,6 +1352,34 @@ fn widget_width_applies_density_without_preview_floor() {
 }
 
 #[test]
+fn weather_icon_only_switch_is_independent_of_density() {
+    let runtime = WidgetRuntime::default();
+    let mut settings = DockSettings::default();
+    for (density_mode, normal_width) in [
+        (WidgetDensityMode::Full, 196.0),
+        (WidgetDensityMode::Compact, 120.0),
+    ] {
+        settings.global_widget_density = density_mode;
+        let density = opentaskbar_core::settings::widget_density_for(&settings, "weather");
+        for (icon_only, expected) in [(false, normal_width), (true, 90.0), (false, normal_width)] {
+            set_setting(
+                &mut settings,
+                "WeatherCompactMode",
+                serde_json::json!(icon_only),
+            );
+            assert_eq!(
+                runtime.widget_width_dips_for_density("weather", &settings, density),
+                expected
+            );
+            assert!(matches!(
+                runtime.chip_spec("weather", &settings, true),
+                WidgetChipSpec::Weather { icon_only: actual, .. } if actual == icon_only
+            ));
+        }
+    }
+}
+
+#[test]
 fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
     let runtime = WidgetRuntime::default();
     let settings = DockSettings {

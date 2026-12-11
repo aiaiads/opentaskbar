@@ -138,16 +138,26 @@ fn vertical_widget_summary(
         WidgetChipSpec::Clock { time, date, .. } => (time.clone(), date.clone(), None),
         WidgetChipSpec::Weather {
             available,
+            icon_only,
             temp,
             place,
             condition,
             ..
         } => {
-            if *available {
-                (temp.clone(), condition.clone(), None)
+            let (primary, secondary) = if *available {
+                (temp, condition)
             } else {
-                (condition.clone(), place.clone(), None)
-            }
+                (condition, place)
+            };
+            (
+                primary.clone(),
+                if *icon_only {
+                    String::new()
+                } else {
+                    secondary.clone()
+                },
+                None,
+            )
         }
         WidgetChipSpec::Currency { rate, status, .. } => (
             rate.clone().unwrap_or_else(|| status.clone()),
@@ -1553,6 +1563,7 @@ impl DcompEngine {
                 }
                 WidgetChipSpec::Weather {
                     available,
+                    icon_only,
                     icon_color,
                     kind,
                     temp,
@@ -1588,7 +1599,7 @@ impl DcompEngine {
                             crate::widgets::WeatherKind::Clear if sky.is_some_and(SurfaceAtmosphere::is_clear_night) && chrome != ChipChrome::Bare => "\u{E708}",
                             crate::widgets::WeatherKind::Clear => "\u{E706}",
                         };
-                        if chrome == ChipChrome::Bare && width_dips >= 180.0 {
+                        if !*icon_only && chrome == ChipChrome::Bare && width_dips >= 180.0 {
                             // Minimized Dynamic Island single-row layout: colored icon + bold temp
                             // + single-line city/condition on the left, Hi/Lo range right-aligned.
                             draw_glyph(
@@ -1658,8 +1669,19 @@ impl DcompEngine {
                         } else {
                             *icon_color
                         };
+                        let full_layout = !*icon_only && weather_show_range(width_dips);
+                        let temp_fmt = if full_layout {
+                            &fmt_18_b_l
+                        } else {
+                            &fmt_15_b_l
+                        };
+                        let temp_w = measure_text_w(temp, temp_fmt).clamp(32.0, 50.0);
                         let well_sz = 26.0_f32.min(height_dips - 8.0).max(20.0);
-                        let well_l = 8.0;
+                        let well_l = if *icon_only {
+                            ((width_dips - well_sz - 6.0 - temp_w) * 0.5).max(8.0)
+                        } else {
+                            8.0
+                        };
                         let well_t = cy - well_sz * 0.5;
                         let well_rect = rect(well_l, well_t, well_l + well_sz, well_t + well_sz);
                         let well_b = dc.CreateSolidColorBrush(
@@ -1680,18 +1702,12 @@ impl DcompEngine {
                             &well_b,
                         );
                         draw_glyph(glyph, well_rect, 15.0, weather_col, 0.98)?;
-                        let full_layout = weather_show_range(width_dips);
-                        let temp_fmt = if full_layout {
-                            &fmt_18_b_l
-                        } else {
-                            &fmt_15_b_l
-                        };
                         let temp_l = well_l + well_sz + 6.0;
-                        let temp_w = measure_text_w(temp, temp_fmt).clamp(32.0, 50.0);
+                        let temp_r = if *icon_only { width_dips - 8.0 } else { temp_l + temp_w + 2.0 };
                         draw_text(
                             temp,
                             temp_fmt,
-                            rect(temp_l, 0.0, temp_l + temp_w + 2.0, height_dips),
+                            rect(temp_l, 0.0, temp_r, height_dips),
                             &p_brush,
                         );
                         let px = temp_l + temp_w + 5.0;
@@ -1708,7 +1724,7 @@ impl DcompEngine {
                             width_dips - 8.0
                         };
                         let mid = height_dips * 0.50;
-                        if pr > px + 18.0 {
+                        if !*icon_only && pr > px + 18.0 {
                             draw_text(
                                 place,
                                 &fmt_11_b_l,
@@ -2373,30 +2389,28 @@ impl DcompEngine {
                     };
 
                     let mid = height_dips * 0.5;
-                    // Keep the aligned unit column alongside the full-size charts.
-                    let aligned_unit_x = (!*compact).then(|| {
+                    let num_x = rx + 12.5;
+                    let (unit_x, num_fmt) = if *compact {
+                        // Reserve space for the longest supported unit even when both
+                        // current readings use shorter units, so unit positions never jump.
+                        let unit_w = measure_text_w("Mbit/s", &fmt_10_l)
+                            .max(design::fonts::scaled_size(30.0));
+                        let num_w = compact_netspeed_number_width(width_dips, unit_w);
+                        (num_x + num_w + 2.0, &fmt_11_b_r)
+                    } else {
                         let unit_w = [down.as_str(), up.as_str()]
                             .iter()
                             .map(|t| t.rsplit_once(' ').map_or(0.0, |(_, unit)| measure_text_w(unit, &fmt_10_l)))
                             .fold(0.0_f32, f32::max);
-                        (width_dips - 7.0 - unit_w).max(rx + 36.0)
-                    });
-                    let num_x = rx + 12.5;
+                        ((width_dips - 7.0 - unit_w).max(rx + 36.0), &fmt_11_b_l)
+                    };
                     for (glyph, col, text, y_top, y_bot, num_top, num_bot) in [
                         ("\u{E74A}", up_col, up.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
                         ("\u{E74B}", down_col, down.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
                     ] {
                         let (num, unit) = text.rsplit_once(' ').unwrap_or((text, ""));
-                        let unit_x = aligned_unit_x.unwrap_or_else(|| {
-                            if unit.is_empty() {
-                                return width_dips - 3.0;
-                            }
-                            // Leave two DIPs between the measured number and its unit.
-                            let latest = (width_dips - 5.0 - measure_text_w(unit, &fmt_10_l)).max(num_x + 3.0);
-                            (num_x + measure_text_w(num, &fmt_11_b_l) + 2.0).min(latest)
-                        });
                         draw_glyph(glyph, rect(rx, y_top, rx + 11.0, y_bot), 9.5, col, 0.98)?;
-                        draw_text(num, &fmt_11_b_l, rect(num_x, num_top, unit_x - 2.0, num_bot), &p_brush);
+                        draw_text(num, num_fmt, rect(num_x, num_top, unit_x - 2.0, num_bot), &p_brush);
                         draw_text(unit, &fmt_10_l, rect(unit_x, y_top, width_dips - 5.0, num_bot.min(y_bot + 1.0)), &s_brush);
                     }
                 }

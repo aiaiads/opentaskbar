@@ -539,6 +539,7 @@ impl WidgetRuntime {
                         SkyTime::default()
                     },
                     available,
+                    icon_only: weather_icon_only(settings),
                     icon_color,
                     kind: snap.kind,
                     temp: formatted_temp,
