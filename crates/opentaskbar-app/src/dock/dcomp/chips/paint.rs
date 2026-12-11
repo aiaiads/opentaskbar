@@ -5018,6 +5018,7 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
     progress: f32,
 ) -> Result<()> {
     use crate::widgets::{WeatherKind, telemetry::PrayerPeriod};
+    use windows::Win32::Graphics::Direct2D::ID2D1SolidColorBrush;
     // SAFETY: all brushes and geometry are used on the caller's live render target.
     unsafe {
         let body_a = if is_dark { 0.55 } else { 0.45 };
@@ -5054,48 +5055,45 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
             },
             &halo_brush,
         );
-        // Miniature photometric solar core (limb-darkened radial gradient).
-        let draw_mini_sun = |cx: f32, cy: f32, r: f32, limb: (u8, u8, u8)| -> Result<()> {
-            let stops = [
-                D2D1_GRADIENT_STOP {
-                    position: 0.0,
-                    color: color_rgba(0xff, 0xfd, 0xf2, body_a),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 0.72,
-                    color: color_rgba(limb.0, limb.1, limb.2, body_a * 0.62),
-                },
-                D2D1_GRADIENT_STOP {
-                    position: 1.0,
-                    color: color_rgba(limb.0, limb.1, limb.2, 0.0),
-                },
-            ];
-            let col = dc.CreateGradientStopCollection(
-                &stops,
-                windows::Win32::Graphics::Direct2D::D2D1_GAMMA_2_2,
-                D2D1_EXTEND_MODE_CLAMP,
-            )?;
-            let brush = dc.CreateRadialGradientBrush(
-                &D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
-                    center: Vector2 { X: cx, Y: cy },
-                    gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
-                    radiusX: r,
-                    radiusY: r,
-                },
-                None,
-                &col,
-            )?;
+        // Use a crisp solar disc inside the soft halo, even at chip size.
+        let draw_mini_sun = |cx: f32, cy: f32, r: f32, brush: &ID2D1SolidColorBrush| {
             dc.FillEllipse(
                 &D2D1_ELLIPSE {
                     point: Vector2 { X: cx, Y: cy },
                     radiusX: r,
                     radiusY: r,
                 },
-                &brush,
+                brush,
             );
-            Ok(())
         };
-        // Flat miniature glow for horizon bands and reflections.
+        let draw_sun_with_rays = |brush: &ID2D1SolidColorBrush| {
+            draw_mini_sun(cx, cy, 3.4, brush);
+            for (dx, dy) in [
+                (1.0, 0.0),
+                (0.0, 1.0),
+                (-1.0, 0.0),
+                (0.0, -1.0),
+                (0.707, 0.707),
+                (-0.707, 0.707),
+                (-0.707, -0.707),
+                (0.707, -0.707),
+            ] {
+                dc.DrawLine(
+                    Vector2 {
+                        X: cx + dx * 5.0,
+                        Y: cy + dy * 5.0,
+                    },
+                    Vector2 {
+                        X: cx + dx * 7.5,
+                        Y: cy + dy * 7.5,
+                    },
+                    brush,
+                    0.9,
+                    None,
+                );
+            }
+        };
+        // Flat miniature glow behind the market equilibrium line.
         let draw_mini_band = |cx: f32, cy: f32, rx: f32, ry: f32| -> Result<()> {
             let col = dc.CreateGradientStopCollection(
                 &[
@@ -5861,26 +5859,7 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                 };
                 if kind == WeatherKind::Clear {
                     // Match the crisp cloud silhouette with a solid solar disc and short rays.
-                    dc.FillEllipse(
-                        &D2D1_ELLIPSE {
-                            point: Vector2 { X: cx, Y: cy },
-                            radiusX: 3.4,
-                            radiusY: 3.4,
-                        },
-                        &ink,
-                    );
-                    for (dx, dy) in [
-                        (1.0, 0.0),
-                        (0.0, 1.0),
-                        (-1.0, 0.0),
-                        (0.0, -1.0),
-                        (0.707, 0.707),
-                        (-0.707, 0.707),
-                        (-0.707, -0.707),
-                        (0.707, -0.707),
-                    ] {
-                        line(dx * 5.0, dy * 5.0, dx * 7.5, dy * 7.5, &ink);
-                    }
+                    draw_sun_with_rays(&ink);
                 } else if kind == WeatherKind::Snow {
                     for (x, y, r) in [(-3.0, -2.0, 3.2), (3.5, 3.0, 2.3)] {
                         for (dx, dy) in [(0.0, r), (0.866 * r, 0.5 * r), (0.866 * r, -0.5 * r)] {
@@ -5945,28 +5924,55 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
             SurfaceAtmosphere::Analytics(_) => return Ok(()),
             _ => return Ok(()),
         };
+        let celestial_alpha = if is_dark { 0.9 } else { 0.8 };
+        let horizon = dc.CreateSolidColorBrush(
+            &color_rgba(pal.accent.0, pal.accent.1, pal.accent.2, celestial_alpha),
+            None,
+        )?;
+        let draw_horizon = |y: f32, half_width: f32| {
+            dc.DrawLine(
+                Vector2 {
+                    X: cx - half_width,
+                    Y: y,
+                },
+                Vector2 {
+                    X: cx + half_width,
+                    Y: y,
+                },
+                &horizon,
+                0.9,
+                None,
+            );
+        };
+        let solar_rgb = if is_dark {
+            (0xfb, 0xbf, 0x24)
+        } else {
+            (0xb4, 0x53, 0x09)
+        };
+        let solar = dc.CreateSolidColorBrush(
+            &color_rgba(solar_rgb.0, solar_rgb.1, solar_rgb.2, celestial_alpha),
+            None,
+        )?;
         match period {
             PrayerPeriod::Fajr => {
-                draw_chip_crescent(factory, dc, cx, cy, 3.6, pal.accent, body_a)?;
-                draw_mini_band(cx, cy + 6.5, 7.0, 0.8)?;
+                draw_chip_crescent(factory, dc, cx, cy, 3.6, pal.accent, celestial_alpha)?;
+                draw_horizon(cy + 6.5, 7.0);
             }
             PrayerPeriod::Sunrise => {
                 dc.PushAxisAlignedClip(
                     &rect(cx - 24.0, cy - 24.0, cx + 24.0, cy),
                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                 );
-                let sun = draw_mini_sun(cx, cy, 4.0, (0xff, 0x9b, 0x42));
+                draw_mini_sun(cx, cy, 4.0, &solar);
                 dc.PopAxisAlignedClip();
-                sun?;
-                draw_mini_band(cx, cy + 1.0, 8.0, 1.0)?;
+                draw_horizon(cy + 1.0, 8.0);
             }
             PrayerPeriod::Dhuhr => {
-                draw_mini_sun(cx, cy - 0.5, 3.4, (0xff, 0xd5, 0x7a))?;
-                draw_mini_band(cx, cy, 5.5, 2.4)?;
+                draw_sun_with_rays(&solar);
             }
             PrayerPeriod::Asr => {
-                draw_mini_sun(cx, cy - 1.5, 3.8, (0xff, 0xd5, 0x7a))?;
-                draw_mini_band(cx, cy + 4.0, 5.0, 1.0)?;
+                draw_mini_sun(cx, cy - 1.5, 3.8, &solar);
+                draw_horizon(cy + 4.0, 5.0);
             }
             PrayerPeriod::Maghrib => {
                 let horizon = cy - 0.8;
@@ -5974,14 +5980,12 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                     &rect(cx - 24.0, cy - 24.0, cx + 24.0, horizon),
                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                 );
-                let sun = draw_mini_sun(cx, cy + 2.0, 4.2, (0xff, 0x9b, 0x42));
+                draw_mini_sun(cx, cy + 2.0, 4.2, &solar);
                 dc.PopAxisAlignedClip();
-                sun?;
-                draw_mini_band(cx, horizon, 7.0, 1.1)?;
+                draw_horizon(horizon, 7.0);
             }
             PrayerPeriod::Isha => {
-                draw_chip_crescent(factory, dc, cx, cy, 3.8, pal.accent, body_a)?;
-                let star = dc.CreateSolidColorBrush(&color_rgba(0xf4, 0xf7, 0xff, body_a), None)?;
+                draw_chip_crescent(factory, dc, cx, cy, 3.8, pal.accent, celestial_alpha)?;
                 dc.FillEllipse(
                     &D2D1_ELLIPSE {
                         point: Vector2 {
@@ -5991,7 +5995,7 @@ pub(crate) unsafe fn draw_atmosphere_motif_with_progress(
                         radiusX: 0.9,
                         radiusY: 0.9,
                     },
-                    &star,
+                    &horizon,
                 );
             }
         }
