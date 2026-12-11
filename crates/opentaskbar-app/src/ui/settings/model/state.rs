@@ -263,6 +263,29 @@ impl SettingsView {
         social_id_selections.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, yt_len..yt_len);
         social_id_focus.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, cx.focus_handle());
         social_secret_focus.insert(widgets::telemetry::SOCIAL_YOUTUBE_ID, cx.focus_handle());
+        for (wid, initial) in [
+            (
+                widgets::telemetry::SOCIAL_TWITCH_ID,
+                settings.social_twitch_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_KICK_ID,
+                settings.social_kick_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_INSTAGRAM_ID,
+                settings.social_instagram_handle.clone(),
+            ),
+            (
+                widgets::telemetry::SOCIAL_X_ID,
+                settings.social_x_handle.clone(),
+            ),
+        ] {
+            let len = initial.encode_utf16().count();
+            social_id_buffers.insert(wid, initial);
+            social_id_selections.insert(wid, len..len);
+            social_id_focus.insert(wid, cx.focus_handle());
+        }
         let initial_theme_name = if !settings.theme_pack.trim().is_empty()
             && !theme_packs::is_built_in(&settings.theme_pack)
         {

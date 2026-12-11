@@ -59,6 +59,18 @@ impl WidgetRuntime {
             "prayer" => self.prayer_flyout(settings),
             "twitch" => self.twitch_flyout(settings),
             "social_youtube" => self.social_youtube_flyout(settings),
+            "social_twitch" => {
+                self.social_follower_flyout(telemetry::SocialFollowerPlatform::Twitch, settings)
+            }
+            "social_kick" => {
+                self.social_follower_flyout(telemetry::SocialFollowerPlatform::Kick, settings)
+            }
+            "social_instagram" => {
+                self.social_follower_flyout(telemetry::SocialFollowerPlatform::Instagram, settings)
+            }
+            "social_x" => {
+                self.social_follower_flyout(telemetry::SocialFollowerPlatform::X, settings)
+            }
             "markets" => {
                 let snap = self.markets_snapshot();
                 Self::markets_spec(&snap, self.active_market_symbol(settings), is_dark)

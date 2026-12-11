@@ -1408,6 +1408,16 @@ fn every_search_entry_maps_to_real_target_row() {
             rendered_targets.insert(id.to_owned());
         }
     }
+    // Social follower handle rows bind per-widget ids through a `match wid`
+    // row_id variable (`=> "SocialHandleLabel..."` arms).
+    for (offset, _) in settings_src.match_indices("=> \"SocialHandleLabel") {
+        let after = &settings_src[offset + 4..];
+        if let Some(id) = after.split('"').next()
+            && !id.is_empty()
+        {
+            rendered_targets.insert(id.to_owned());
+        }
+    }
     // Helper calls `self.surface_row(t, cx, elem_id, "SurfaceX", ...)` and
     // `self.surface_opacity_row(t, cx, "SurfaceOpacityLabel:X", ...)` delegate to `self.setting_row`.
     for (marker, arg_index) in [

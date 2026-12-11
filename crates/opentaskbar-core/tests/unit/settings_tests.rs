@@ -1600,8 +1600,8 @@ fn canonicalize_placements_preserves_recent_alias_updates() {
 
 #[test]
 fn local_productivity_widgets_are_supported_and_retired_ids_stay_rejected() {
-    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 68);
-    assert_eq!(CATALOG_WIDGET_COUNT, 66);
+    assert_eq!(SUPPORTED_WIDGET_IDS.len(), 72);
+    assert_eq!(CATALOG_WIDGET_COUNT, 70);
     assert!(is_supported_widget_id("Calendar"));
     assert!(is_supported_widget_id("calendar"));
     assert!(is_supported_widget_id("Privacy"));
@@ -1804,6 +1804,61 @@ fn social_youtube_widget_settings_default_empty_canonicalize_and_validate() {
     assert!(errs.contains(&"YouTubeChannelIdTooLong"), "{errs:?}");
     oversized.youtube_channel_id.clear();
     assert_eq!(oversized.validate(), Vec::<&str>::new());
+}
+
+#[test]
+fn social_followers_pack8_widget_settings_default_empty_canonicalize_and_validate() {
+    let mut s = DockSettings::default();
+    assert_eq!(s.social_twitch_handle, "");
+    assert_eq!(s.social_kick_handle, "");
+    assert_eq!(s.social_instagram_handle, "");
+    assert_eq!(s.social_x_handle, "");
+
+    assert_eq!(canonical_widget_setting_id("social_twitch"), "SocialTwitch");
+    assert_eq!(canonical_widget_setting_id("social_kick"), "SocialKick");
+    assert_eq!(
+        canonical_widget_setting_id("social_instagram"),
+        "SocialInstagram"
+    );
+    assert_eq!(canonical_widget_setting_id("instagram"), "SocialInstagram");
+    assert_eq!(canonical_widget_setting_id("social_x"), "SocialX");
+    assert_eq!(canonical_widget_setting_id("twitter"), "SocialX");
+    assert_eq!(canonical_widget_setting_id("x"), "SocialX");
+
+    for id in ["SocialTwitch", "SocialKick", "SocialInstagram", "SocialX"] {
+        assert!(is_supported_widget_id(id), "{id} should be supported");
+        s.set_widget_enabled(id, true);
+    }
+
+    s.social_twitch_handle = "@denizplays".to_owned();
+    s.social_kick_handle = "@eceatolye".to_owned();
+    s.social_instagram_handle = "@arda.dev".to_owned();
+    s.social_x_handle = "@kspinf".to_owned();
+    assert!(s.validate().is_empty(), "{:?}", s.validate());
+
+    let encoded = serde_json::to_value(&s).unwrap();
+    assert_eq!(encoded["SocialTwitchHandle"], "@denizplays");
+    assert_eq!(encoded["SocialKickHandle"], "@eceatolye");
+    assert_eq!(encoded["SocialInstagramHandle"], "@arda.dev");
+    assert_eq!(encoded["SocialXHandle"], "@kspinf");
+    let decoded: DockSettings = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded.social_twitch_handle, "@denizplays");
+    assert_eq!(decoded.social_kick_handle, "@eceatolye");
+    assert_eq!(decoded.social_instagram_handle, "@arda.dev");
+    assert_eq!(decoded.social_x_handle, "@kspinf");
+
+    let oversized = DockSettings {
+        social_twitch_handle: "a".repeat(129),
+        social_kick_handle: "b".repeat(129),
+        social_instagram_handle: "c".repeat(129),
+        social_x_handle: "d".repeat(129),
+        ..Default::default()
+    };
+    let errs = oversized.validate();
+    assert!(errs.contains(&"SocialTwitchHandleTooLong"), "{errs:?}");
+    assert!(errs.contains(&"SocialKickHandleTooLong"), "{errs:?}");
+    assert!(errs.contains(&"SocialInstagramHandleTooLong"), "{errs:?}");
+    assert!(errs.contains(&"SocialXHandleTooLong"), "{errs:?}");
 }
 
 #[test]

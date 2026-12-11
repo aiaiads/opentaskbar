@@ -64,7 +64,7 @@ pub fn progress_ring(
 }
 
 /// Brand vector widget ids, in the order the lazy logo cache is indexed by.
-const BRAND_LOGO_IDS: [&str; 31] = [
+const BRAND_LOGO_IDS: [&str; 33] = [
     "aiusage_claude",
     "aiusage_codex",
     "aiusage_opencode",
@@ -86,6 +86,8 @@ const BRAND_LOGO_IDS: [&str; 31] = [
     "dev_datafast",
     "dev_dub",
     "social_youtube",
+    "social_instagram",
+    "social_x",
     "fin_total_revenue",
     "fin_stripe",
     "fin_polar",
@@ -108,16 +110,21 @@ struct BrandLogo {
     height: f32,
 }
 
-static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 31] =
-    [const { std::sync::OnceLock::new() }; 31];
+static BRAND_LOGO_CACHE: [std::sync::OnceLock<Option<std::sync::Arc<BrandLogo>>>; 33] =
+    [const { std::sync::OnceLock::new() }; 33];
 
 /// Parses `Design/Icons/Brand.xaml` geometry once per provider. `None` when the released
 /// catalog has no vector for the id, so the badge falls back to its monogram.
 fn brand_logo(provider_id: &str) -> Option<std::sync::Arc<BrandLogo>> {
-    // The catalog id for GitHub Activity is the short alias; its brand
-    // vector is cached under the canonical dev_* id.
+    // Short catalog aliases share the canonical provider's cached vector:
+    // githubactivity -> dev_github_activity, social_twitch -> twitch,
+    // social_kick -> kick (identical brand path data).
     let provider_id = if provider_id.eq_ignore_ascii_case("githubactivity") {
         "dev_github_activity"
+    } else if provider_id.eq_ignore_ascii_case("social_twitch") {
+        "twitch"
+    } else if provider_id.eq_ignore_ascii_case("social_kick") {
+        "kick"
     } else {
         provider_id
     };
@@ -383,6 +390,10 @@ pub fn ai_brand_badge_sized(
         "dev_datafast" => "DF",
         "dev_dub" => "DB",
         "social_youtube" => "YT",
+        "social_twitch" => "TW",
+        "social_kick" => "K",
+        "social_instagram" => "IG",
+        "social_x" => "X",
         "kick" => "K",
         _ => "AI",
     };

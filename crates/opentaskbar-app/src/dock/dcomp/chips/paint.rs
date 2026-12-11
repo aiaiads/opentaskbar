@@ -418,6 +418,18 @@ fn vertical_widget_summary(
         WidgetChipSpec::Social {
             label, value_text, ..
         } => (value_text.clone(), label.clone(), None),
+        WidgetChipSpec::SocialFollowers {
+            handle,
+            primary_count,
+            secondary_count,
+            ..
+        } => {
+            let value = match secondary_count {
+                Some(sec) => format!("{sec} · {primary_count}"),
+                None => primary_count.clone(),
+            };
+            (value, handle.clone(), None)
+        }
         WidgetChipSpec::Awake {
             label, remaining, ..
         } => match remaining {
@@ -4325,6 +4337,50 @@ impl DcompEngine {
                     } else {
                         draw_text(
                             value_text,
+                            &fmt_13_b_l,
+                            rect(31.0, 0.0, width_dips - 8.0, height_dips),
+                            &p_brush,
+                        );
+                    }
+                }
+                WidgetChipSpec::SocialFollowers {
+                    widget_id,
+                    brand_color,
+                    handle,
+                    primary_count,
+                    secondary_count,
+                    ..
+                } => {
+                    draw_card(border_rgb)?;
+                    draw_brand(widget_id, rect(10.0, cy - 8.0, 26.0, cy + 8.0), *brand_color)?;
+                    let value_display = match secondary_count {
+                        Some(sec) => format!("{sec}  |  {primary_count}"),
+                        None => primary_count.clone(),
+                    };
+                    if width_dips >= 96.0 && height_dips >= 30.0 && !handle.is_empty() {
+                        draw_vdiv(32.0, 18.0);
+                        let tx = 39.0;
+                        let mid = height_dips * 0.49;
+                        draw_text(
+                            handle,
+                            &fmt_10_l,
+                            rect(tx, (mid - 13.0).max(2.0), width_dips - 8.0, mid),
+                            &s_brush,
+                        );
+                        draw_text(
+                            &value_display,
+                            &fmt_12_b_l,
+                            rect(
+                                tx,
+                                mid - 0.5,
+                                width_dips - 8.0,
+                                (mid + 14.0).min(height_dips - 3.0),
+                            ),
+                            &p_brush,
+                        );
+                    } else {
+                        draw_text(
+                            &value_display,
                             &fmt_13_b_l,
                             rect(31.0, 0.0, width_dips - 8.0, height_dips),
                             &p_brush,

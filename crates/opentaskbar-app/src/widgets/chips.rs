@@ -1298,6 +1298,69 @@ impl WidgetRuntime {
                     playback,
                 }
             }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                let platform = telemetry::SocialFollowerPlatform::from_widget_id(id)
+                    .unwrap_or(telemetry::SocialFollowerPlatform::Twitch);
+                let raw_handle = match platform {
+                    telemetry::SocialFollowerPlatform::Twitch => {
+                        settings.social_twitch_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::Kick => settings.social_kick_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::Instagram => {
+                        settings.social_instagram_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::YouTube => {
+                        settings.youtube_channel_id.as_str()
+                    }
+                };
+                let handle = telemetry::format_social_handle(raw_handle);
+                let configured = !handle.is_empty();
+                let snap = self
+                    .social
+                    .lock()
+                    .ok()
+                    .map(|g| match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => g.twitch.clone(),
+                        telemetry::SocialFollowerPlatform::Kick => g.kick.clone(),
+                        telemetry::SocialFollowerPlatform::Instagram => g.instagram.clone(),
+                        telemetry::SocialFollowerPlatform::X => g.x.clone(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            telemetry::SocialWidgetSnapshot::default()
+                        }
+                    })
+                    .unwrap_or_default();
+                let lang = loc::language();
+                let (primary_count, secondary_count) = if let Some(stats) = snap.data {
+                    let primary =
+                        telemetry::format_social_compact_count_for_locale(stats.followers, lang);
+                    let secondary = platform.has_following().then(|| {
+                        stats.following.map_or_else(
+                            || "—".to_owned(),
+                            |c| telemetry::format_social_compact_count_for_locale(c, lang),
+                        )
+                    });
+                    (primary, secondary)
+                } else {
+                    (
+                        "—".to_owned(),
+                        platform.has_following().then(|| "—".to_owned()),
+                    )
+                };
+                WidgetChipSpec::SocialFollowers {
+                    widget_id: platform.widget_id(),
+                    platform,
+                    brand_color: ai_provider_color_for_theme(platform.widget_id(), is_dark),
+                    handle,
+                    primary_count,
+                    primary_label: loc::t(platform.primary_label_key()),
+                    secondary_count,
+                    secondary_label: platform
+                        .has_following()
+                        .then(|| loc::t("SocialFollowingShort")),
+                    configured,
+                }
+            }
             "uptime" => {
                 // Status icon + healthy ratio + average latency (`3/3 · 42 ms`).
                 let snapshot = self
@@ -1919,6 +1982,72 @@ impl WidgetRuntime {
                     loc::t("WidgetSocialYouTube")
                 }
             }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                let platform = telemetry::SocialFollowerPlatform::from_widget_id(id)
+                    .unwrap_or(telemetry::SocialFollowerPlatform::Twitch);
+                let raw_handle = match platform {
+                    telemetry::SocialFollowerPlatform::Twitch => {
+                        settings.social_twitch_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::Kick => settings.social_kick_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::Instagram => {
+                        settings.social_instagram_handle.as_str()
+                    }
+                    telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                    telemetry::SocialFollowerPlatform::YouTube => {
+                        settings.youtube_channel_id.as_str()
+                    }
+                };
+                let handle = telemetry::format_social_handle(raw_handle);
+                let snap = self
+                    .social
+                    .lock()
+                    .ok()
+                    .map(|g| match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => g.twitch.clone(),
+                        telemetry::SocialFollowerPlatform::Kick => g.kick.clone(),
+                        telemetry::SocialFollowerPlatform::Instagram => g.instagram.clone(),
+                        telemetry::SocialFollowerPlatform::X => g.x.clone(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            telemetry::SocialWidgetSnapshot::default()
+                        }
+                    })
+                    .unwrap_or_default();
+                let lang = loc::language();
+                if let Some(stats) = snap.data {
+                    let count =
+                        telemetry::format_social_compact_count_for_locale(stats.followers, lang);
+                    if platform.has_following()
+                        && let Some(following) = stats.following
+                    {
+                        let fol =
+                            telemetry::format_social_compact_count_for_locale(following, lang);
+                        format!(
+                            "{} · {} {} · {} {}",
+                            stats.handle,
+                            fol,
+                            loc::t("SocialFollowingShort"),
+                            count,
+                            loc::t(platform.primary_label_key())
+                        )
+                    } else {
+                        format!(
+                            "{} · {} {}",
+                            stats.handle,
+                            count,
+                            loc::t(platform.primary_label_key())
+                        )
+                    }
+                } else if handle.is_empty() {
+                    format!(
+                        "{} · {}",
+                        loc::t(platform.title_key()),
+                        loc::t("SocialStatusConfigure")
+                    )
+                } else {
+                    format!("{} · {handle}", loc::t(platform.title_key()))
+                }
+            }
             "markets" => {
                 let symbol = self.active_market_symbol(settings);
                 let snap = self.markets_snapshot();
@@ -2302,6 +2431,10 @@ impl WidgetRuntime {
             | "githubactivity"
             | "email"
             | "social_youtube"
+            | "social_twitch"
+            | "social_kick"
+            | "social_instagram"
+            | "social_x"
             | "uptime"
             | "colorpicker"
             | "calendar"
@@ -2479,6 +2612,27 @@ impl WidgetRuntime {
             }
             "social_youtube" => {
                 telemetry::refresh_youtube(&self.social, &settings.youtube_channel_id, true);
+                true
+            }
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                if let Some(platform) = telemetry::SocialFollowerPlatform::from_widget_id(id) {
+                    let handle = match platform {
+                        telemetry::SocialFollowerPlatform::Twitch => {
+                            settings.social_twitch_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Kick => {
+                            settings.social_kick_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::Instagram => {
+                            settings.social_instagram_handle.as_str()
+                        }
+                        telemetry::SocialFollowerPlatform::X => settings.social_x_handle.as_str(),
+                        telemetry::SocialFollowerPlatform::YouTube => {
+                            settings.youtube_channel_id.as_str()
+                        }
+                    };
+                    telemetry::refresh_social_follower(&self.social, platform, handle, true);
+                }
                 true
             }
             "awake" => {

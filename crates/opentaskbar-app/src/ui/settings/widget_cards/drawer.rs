@@ -183,6 +183,9 @@ impl SettingsView {
                 self.render_analytics_provider_drawer(wid, t, window, cx)
             }
             "social_youtube" => self.render_social_widget_drawer(wid, t, window, cx),
+            "social_twitch" | "social_kick" | "social_instagram" | "social_x" => {
+                self.render_social_follower_drawer(wid, t, window, cx)
+            }
             id if let Some(widget) = widgets::telemetry::FinanceWidget::from_id(id) => {
                 self.render_finance_drawer(widget, t, window, cx)
             }
@@ -1918,6 +1921,158 @@ impl SettingsView {
 }
 
 impl SettingsView {
+    pub(crate) fn render_social_follower_drawer(
+        &self,
+        wid: &'static str,
+        t: &UiTheme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let saved_target = match wid {
+            "social_twitch" => self.settings.social_twitch_handle.trim(),
+            "social_kick" => self.settings.social_kick_handle.trim(),
+            "social_instagram" => self.settings.social_instagram_handle.trim(),
+            "social_x" => self.settings.social_x_handle.trim(),
+            _ => "",
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(id_focus) = self.social_id_focus.get(wid).cloned() {
+            let raw_id = self
+                .social_id_buffers
+                .get(wid)
+                .map(String::as_str)
+                .unwrap_or("");
+            let is_focused = id_focus.is_focused(window);
+            let dirty = raw_id.trim() != saved_target;
+
+            let id_display = if !raw_id.is_empty() {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .text_size(px(fonts::scaled_size(12.0)))
+                            .text_color(rgba(t.text_primary))
+                            .child(raw_id.to_owned()),
+                    )
+                    .when(is_focused, |line| {
+                        line.child(crate::ui::text_input::blinking_caret(
+                            SharedString::from(format!("social-id-caret-{wid}")),
+                            t.text_primary,
+                            is_focused,
+                        ))
+                    })
+            } else {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_size(px(fonts::scaled_size(11.5)))
+                    .text_color(rgba(t.text_secondary))
+                    .child(loc::t("SocialHandlePlaceholder"))
+            };
+
+            let focus_for_click = id_focus.clone();
+            let focus_for_keys = id_focus.clone();
+            let id_inner = apply_focus_ring(
+                div()
+                    .id(SharedString::from(format!("social-id-input-{wid}")))
+                    .track_focus(&id_focus)
+                    .tab_index(0)
+                    .w(px(190.0))
+                    .min_w(px(140.0))
+                    .max_w(px(220.0))
+                    .h(px(28.0))
+                    .px(px(9.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(7.0))
+                    .bg(rgba(t.surface))
+                    .border_1()
+                    .border_color(rgba(if is_focused {
+                        t.focus_indicator
+                    } else {
+                        t.border
+                    }))
+                    .cursor_text(),
+                t,
+                FocusPolicy::Always,
+            )
+            .on_click(cx.listener(move |_, _, window, cx| {
+                focus_for_click.focus(window);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if !focus_for_keys.is_focused(window) {
+                    return;
+                }
+                if this.handle_text_field_key_down(ActiveTextField::SocialId(wid), event, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .child(id_display);
+
+            let id_input = TextInput::new(id_inner, id_focus, cx.entity());
+            let id_controls = div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_end()
+                .gap(px(6.0))
+                .child(id_input)
+                .child(button_with_state(
+                    SharedString::from(format!("social-id-save-{wid}")),
+                    t,
+                    loc::t("AiUsageApiKeySave"),
+                    ButtonVariant::Primary,
+                    dirty,
+                    cx.listener(move |this, _, _, cx| {
+                        let next: String = this
+                            .social_id_buffers
+                            .get(wid)
+                            .map(|s| s.trim().chars().take(128).collect())
+                            .unwrap_or_default();
+                        match wid {
+                            "social_twitch" => this.settings.social_twitch_handle.clone_from(&next),
+                            "social_kick" => this.settings.social_kick_handle.clone_from(&next),
+                            "social_instagram" => {
+                                this.settings.social_instagram_handle.clone_from(&next);
+                            }
+                            "social_x" => this.settings.social_x_handle.clone_from(&next),
+                            _ => {}
+                        }
+                        let len = next.encode_utf16().count();
+                        this.social_id_buffers.insert(wid, next);
+                        this.social_id_selections.insert(wid, len..len);
+                        this.auto_save(cx);
+                    }),
+                ));
+
+            // Per-widget row ids: the search catalog keys each social
+            // widget's handle row separately (row ids must be unique).
+            let row_id = match wid {
+                "social_twitch" => "SocialHandleLabelTwitch",
+                "social_kick" => "SocialHandleLabelKick",
+                "social_instagram" => "SocialHandleLabelInstagram",
+                "social_x" => "SocialHandleLabelX",
+                _ => "SocialHandleLabelX",
+            };
+            rows.push(self.setting_row(
+                Some(row_id),
+                t,
+                Some("\u{E77B}"),
+                loc::t("SocialHandleLabel"),
+                None,
+                id_controls,
+                SettingRowLayout::Inline,
+            ));
+        }
+        rows
+    }
+
     pub(crate) fn render_social_widget_drawer(
         &self,
         wid: &'static str,
