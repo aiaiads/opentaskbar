@@ -281,7 +281,7 @@ mod tests {
         assert!(!artwork_dimensions_ok(64, 0));
         assert!(!artwork_dimensions_ok(ARTWORK_MAX_SOURCE_EDGE + 1, 64));
         assert!(!artwork_dimensions_ok(4096, 4096));
-        assert_eq!(cache.len(), 0);
+        assert!(cache.is_empty());
         assert_eq!(cache.decode_count(), 0);
     }
 }

@@ -1018,7 +1018,7 @@ mod generation_guard_tests {
     fn release_bumps_generation_and_keeps_the_flight_claim() {
         let mut cache = cache_with_entry(1, "same-fingerprint");
         cache.release();
-        assert_eq!(cache.providers.len(), 0);
+        assert!(cache.providers.is_empty());
         assert_eq!(cache.generation("dev_dub"), 2);
         // The running worker still owns its claim; a re-enable must not be
         // able to spawn a competing fetch until it lands.

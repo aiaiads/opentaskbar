@@ -35,7 +35,7 @@ fn out_of_range_values_are_clamped_not_rejected() {
     settings.icon_animations.press_depth = -4;
     settings.icon_animations.launch.duration_ms = 0;
     settings.icon_animations.launch.repeat = 99;
-    assert_eq!(settings.validate().len(), 0, "{:?}", settings.validate());
+    assert!(settings.validate().is_empty(), "{:?}", settings.validate());
     let clean = settings.icon_animations.sanitized();
     assert_eq!(clean.magnify_size, Some(animation_limits::MAGNIFY_SIZE.1));
     assert_eq!(clean.press_depth, 0);
