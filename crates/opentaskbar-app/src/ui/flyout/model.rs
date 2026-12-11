@@ -15,6 +15,7 @@ pub const TIMER_LIVE: usize = 3;
 /// Deferred focus-loss close: gives a Win+Shift+S / Snipping Tool overlay time
 /// to become the foreground window so the flyout stays visible in the capture.
 pub const TIMER_BLUR_CLOSE: usize = 4;
+pub const TIMER_TRAY_CLICK: usize = 5;
 /// One second matches the clock's second hand, the stopwatch/countdown display,
 /// stats sampling and the network speed-test progress (no sub-second repaint).
 pub const LIVE_TICK_MS: u32 = 1000;
@@ -163,7 +164,7 @@ pub struct FlyoutOptions {
 /// Window class of every dock flyout.
 pub const FLYOUT_CLASS_NAME: &str = "OpenTaskBarFlyout";
 /// Class style of every dock flyout: deliberately without `CS_DROPSHADOW`.
-pub const FLYOUT_CLASS_STYLE: u32 = 0;
+pub const FLYOUT_CLASS_STYLE: u32 = windows_sys::Win32::UI::WindowsAndMessaging::CS_DBLCLKS;
 
 impl Default for FlyoutOptions {
     fn default() -> Self {
@@ -420,6 +421,8 @@ pub enum FlyoutAction {
 #[derive(Clone, Debug)]
 pub enum LiveEvent {
     Click(u32),
+    /// A native mouse double-click on the primary area of a tray row.
+    DoubleClick(u32),
     /// Periodic WM_TIMER tick for widgets with time-varying state (WS-7). The
     /// callback answers with `LiveOutcome::Update(spec)` from `live_spec()`.
     Update,

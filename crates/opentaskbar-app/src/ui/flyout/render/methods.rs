@@ -265,6 +265,8 @@ pub fn show_flyout_impl<'a>(
         content_h_px,
         scroll_y: 0,
         targets,
+        pending_tray_click: None,
+        double_tray_click: None,
         hovered_id: None,
         hover_t: HashMap::new(),
         hover_anim: false,
@@ -378,6 +380,7 @@ pub fn show_flyout_impl<'a>(
         KillTimer(hwnd, TIMER_ANIM);
         KillTimer(hwnd, TIMER_DISMISS);
         KillTimer(hwnd, TIMER_LIVE);
+        KillTimer(hwnd, TIMER_TRAY_CLICK);
         set_window_long_ptr(hwnd, GWLP_USERDATA, 0);
     }
     // Release DComp/WinRT/D2D resources explicitly before the window teardown so

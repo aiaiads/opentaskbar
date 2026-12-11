@@ -152,6 +152,26 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
     );
     // Falls back to Classic when no XAML button matches.
     assert_eq!(select_preferred_button([&classic_dup], &keys), Some(0));
+    assert_eq!(
+        select_preferred_button([&xaml_hidden, &xaml_hidden, &classic_dup], &keys),
+        None,
+        "ambiguous XAML matches must not fall through to a legacy duplicate"
+    );
+}
+
+#[test]
+fn native_mouse_coordinates_cover_the_virtual_desktop() {
+    let desktop = rect(-1920, -100, 1920, 1080);
+    for point in [
+        POINT { x: -1920, y: -100 },
+        POINT { x: -1, y: 0 },
+        POINT { x: 1919, y: 1079 },
+    ] {
+        let (x, y) = absolute_mouse_position(point, desktop).unwrap();
+        assert_eq!(desktop.left + x * 3840 / 65_536, point.x);
+        assert_eq!(desktop.top + y * 1180 / 65_536, point.y);
+    }
+    assert!(absolute_mouse_position(POINT { x: 1921, y: 0 }, desktop).is_none());
 }
 
 #[test]

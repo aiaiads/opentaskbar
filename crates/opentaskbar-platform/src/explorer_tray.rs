@@ -42,7 +42,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND as WinHwnd;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -55,10 +55,16 @@ use windows::Win32::UI::Accessibility::{
 use windows::core::Interface;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, MONITOR_DEFAULTTONULL, MonitorFromPoint};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
+    MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, SendInput,
+    VK_CONTROL, VK_LBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumChildWindows, FindWindowExW, GetClassNameW, GetClientRect,
-    GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_RBUTTONDOWN, WM_RBUTTONUP,
+    GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WindowFromPoint,
 };
 
 use crate::com::ComApartment;
@@ -128,6 +134,13 @@ impl ExplorerTrayForward {
 const FORWARD_PENDING: u8 = 0;
 const FORWARD_CANCELLED: u8 = 1;
 const FORWARD_DISPATCHING: u8 = 2;
+
+#[derive(Clone, Copy)]
+enum TrayAction {
+    ContextMenu,
+    Primary,
+    DoubleClick(POINT),
+}
 
 fn begin_forward_dispatch(state: &AtomicU8) -> bool {
     state
@@ -668,6 +681,9 @@ fn select_preferred_button<'a>(
     if let Some(index) = select_unique_match(&xaml_ranks) {
         return Some(index);
     }
+    if xaml_ranks.iter().any(Option::is_some) {
+        return None;
+    }
     let classic_ranks: Vec<_> = items
         .iter()
         .map(|button| {
@@ -679,12 +695,157 @@ fn select_preferred_button<'a>(
     select_unique_match(&classic_ranks)
 }
 
+fn pointer_still_at(source: POINT) -> bool {
+    let mut current = POINT::default();
+    // SAFETY: current is a valid cursor position out parameter; key state is read-only.
+    unsafe {
+        GetCursorPos(&raw mut current) != 0
+            && current.x == source.x
+            && current.y == source.y
+            && [VK_LBUTTON, VK_RBUTTON, VK_CONTROL, VK_SHIFT, VK_MENU]
+                .iter()
+                .all(|&key| GetAsyncKeyState(i32::from(key)) >= 0)
+    }
+}
+
+fn absolute_mouse_position(point: POINT, desktop: RECT) -> Option<(i32, i32)> {
+    if !pt_in_rect(&desktop, point.x, point.y) {
+        return None;
+    }
+    let width = i64::from(desktop.right) - i64::from(desktop.left);
+    let height = i64::from(desktop.bottom) - i64::from(desktop.top);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let x = i64::from(point.x) - i64::from(desktop.left);
+    let y = i64::from(point.y) - i64::from(desktop.top);
+    Some((
+        (((2 * x + 1) * 32_768) / width).min(65_535) as i32,
+        (((2 * y + 1) * 32_768) / height).min(65_535) as i32,
+    ))
+}
+
+/// UIA Invoke is a single activation, not a double-click. When a registration
+/// is unavailable, forward the user's explicit double-click to a visible,
+/// uniquely matched native Explorer button with its documented clickable point.
+fn double_click_native_button(
+    automation: &IUIAutomation,
+    element: &IUIAutomationElement,
+    source: POINT,
+    explorer_pid: u32,
+    is_current: &impl Fn() -> bool,
+) -> ExplorerTrayForward {
+    let mut clickable = windows::Win32::Foundation::POINT::default();
+    // SAFETY: UIA interfaces are confined to the initialized worker apartment,
+    // and clickable is a valid out parameter.
+    if !unsafe { element.GetClickablePoint(&raw mut clickable) }
+        .is_ok_and(windows::core::BOOL::as_bool)
+    {
+        return ExplorerTrayForward::NotFound;
+    }
+    let point = POINT {
+        x: clickable.x,
+        y: clickable.y,
+    };
+    let hit_matches = || {
+        // SAFETY: both hit tests are read-only UI queries on this apartment.
+        unsafe {
+            window_pid(WindowFromPoint(point)) == explorer_pid
+                && automation
+                    .ElementFromPoint(clickable)
+                    .and_then(|hit| automation.CompareElements(element, &hit))
+                    .is_ok_and(windows::core::BOOL::as_bool)
+        }
+    };
+    if !hit_matches() {
+        return ExplorerTrayForward::NotFound;
+    }
+    // SAFETY: screen metrics and the window hit-test are read-only.
+    let desktop = unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        RECT {
+            left,
+            top,
+            right: left + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            bottom: top + GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        }
+    };
+    let Some(destination) = absolute_mouse_position(point, desktop) else {
+        return ExplorerTrayForward::NotFound;
+    };
+    let Some(origin) = absolute_mouse_position(source, desktop) else {
+        return ExplorerTrayForward::Unavailable;
+    };
+    if !is_current() || !pointer_still_at(source) {
+        return ExplorerTrayForward::Unavailable;
+    }
+    let mouse_input = |(dx, dy), dw_flags| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy,
+                dwFlags: dw_flags,
+                ..MOUSEINPUT::default()
+            },
+        },
+    };
+    let move_flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    let first_click = [
+        mouse_input(destination, move_flags),
+        mouse_input((0, 0), MOUSEEVENTF_LEFTDOWN),
+        mouse_input((0, 0), MOUSEEVENTF_LEFTUP),
+    ];
+    // SAFETY: the input batch clicks the verified visible native button.
+    let sent = unsafe {
+        SendInput(
+            first_click.len() as u32,
+            first_click.as_ptr(),
+            std::mem::size_of::<INPUT>() as i32,
+        )
+    };
+    if sent == 0 {
+        return ExplorerTrayForward::Unavailable;
+    }
+    // The first click may open a window and make the tray disappear. Never
+    // send the second click to whatever happens to be underneath it.
+    std::thread::sleep(Duration::from_millis(30));
+    if sent == first_click.len() as u32
+        && pointer_still_at(point)
+        && is_current()
+        && hit_matches()
+        && pointer_still_at(point)
+        && is_current()
+    {
+        let second_click = [
+            mouse_input((0, 0), MOUSEEVENTF_LEFTDOWN),
+            mouse_input((0, 0), MOUSEEVENTF_LEFTUP),
+        ];
+        // SAFETY: the target and pointer were checked again immediately above.
+        unsafe {
+            SendInput(
+                second_click.len() as u32,
+                second_click.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    }
+    if pointer_still_at(point) {
+        let restore = mouse_input(origin, move_flags);
+        // SAFETY: restore the original pointer only if the user has not moved it.
+        unsafe { SendInput(1, &raw const restore, std::mem::size_of::<INPUT>() as i32) };
+    }
+    // A click was already delivered. Do not dispatch a second route on failure.
+    ExplorerTrayForward::ClickPosted
+}
+
 fn find_and_forward(
     tray: &ExplorerTray,
     keys: &MatchKeys,
     target_pid: u32,
     dispatch_state: &AtomicU8,
-    primary: bool,
+    action: TrayAction,
     is_current: &impl Fn() -> bool,
 ) -> ExplorerTrayForward {
     let Some(_apartment) = ComApartment::mta() else {
@@ -713,6 +874,9 @@ fn find_and_forward(
     else {
         return ExplorerTrayForward::NotFound;
     };
+    if matches!(action, TrayAction::DoubleClick(_)) && button.visible_center().is_none() {
+        return ExplorerTrayForward::NotFound;
+    }
     // XAML buttons invoke `IUIAutomationElement3::ShowContextMenu` directly and
     // do not need an on-screen click point (important when `Shell_TrayWnd` is
     // hidden via `SW_HIDE` and UIA marks its buttons as offscreen). Only
@@ -745,6 +909,10 @@ fn find_and_forward(
             AllowSetForegroundWindow(target_pid);
         }
     }
+    if let TrayAction::DoubleClick(source) = action {
+        return double_click_native_button(&automation, element, source, tray.pid, is_current);
+    }
+    let primary = matches!(action, TrayAction::Primary);
     match button.kind {
         TrayHostKind::Xaml if primary => {
             // SAFETY: The matched button and pattern are owned by this COM apartment.
@@ -777,7 +945,7 @@ fn find_and_forward(
 /// Blocks for at most [`FORWARD_TIMEOUT`]. Anything but a forwarded outcome
 /// means the caller should continue with its own fallbacks.
 pub fn forward_explorer_tray_context_menu(target: &ExplorerTrayTarget<'_>) -> ExplorerTrayForward {
-    forward_explorer_tray(target, false, || true)
+    forward_explorer_tray(target, TrayAction::ContextMenu, || true)
 }
 
 /// Invokes the uniquely matched native Explorer notification icon.
@@ -785,12 +953,49 @@ pub fn forward_explorer_tray_primary_activation(
     target: &ExplorerTrayTarget<'_>,
     is_current: impl Fn() -> bool + Send + 'static,
 ) -> ExplorerTrayForward {
-    forward_explorer_tray(target, true, is_current)
+    forward_explorer_tray(target, TrayAction::Primary, is_current)
+}
+
+/// Forward an explicit double-click to Explorer's actual tray button. If the
+/// overflow has not been opened yet, reveal it once and retry discovery.
+pub fn forward_explorer_tray_double_click(
+    target: &ExplorerTrayTarget<'_>,
+    source: POINT,
+    is_current: impl Fn() -> bool + Send + Sync + 'static,
+) -> ExplorerTrayForward {
+    let current = Arc::new(is_current);
+    let check = Arc::clone(&current);
+    let outcome = forward_explorer_tray(target, TrayAction::DoubleClick(source), move || check());
+    if outcome != ExplorerTrayForward::NotFound || !current() || !pointer_still_at(source) {
+        return outcome;
+    }
+    let Some((_, pid)) = find_explorer_taskbar() else {
+        return ExplorerTrayForward::Unavailable;
+    };
+    let visible_overflow = || {
+        [XAML_OVERFLOW_CLASS, CLASSIC_OVERFLOW_CLASS]
+            .iter()
+            .any(|class| find_owned_window(std::ptr::null_mut(), class, pid, true).is_some())
+    };
+    if !visible_overflow() {
+        opentaskbar_shell::taskbar::open_tray_overflow();
+        let start = Instant::now();
+        while !visible_overflow() {
+            if start.elapsed() >= Duration::from_millis(700)
+                || !current()
+                || !pointer_still_at(source)
+            {
+                return ExplorerTrayForward::Unavailable;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+    forward_explorer_tray(target, TrayAction::DoubleClick(source), move || current())
 }
 
 fn forward_explorer_tray(
     target: &ExplorerTrayTarget<'_>,
-    primary: bool,
+    action: TrayAction,
     is_current: impl Fn() -> bool + Send + 'static,
 ) -> ExplorerTrayForward {
     let keys = MatchKeys::new(target);
@@ -812,7 +1017,7 @@ fn forward_explorer_tray(
                 &keys,
                 target_pid,
                 &worker_dispatch_state,
-                primary,
+                action,
                 &is_current,
             );
             // The caller may have stopped waiting; a closed channel is expected then.

@@ -1668,10 +1668,15 @@ fn request_window_foreground(
     set_foreground()
 }
 
-fn activate_or_relaunch(owner: usize, app: &BackgroundApp, generation: usize) {
+fn activate_or_relaunch(
+    owner: usize,
+    app: &BackgroundApp,
+    generation: usize,
+    double_click: Option<bool>,
+) {
     let app = app.clone();
     dispatch_tray_activation(generation, move |generation, point| {
-        activate_background_app(owner, app, generation, point);
+        activate_background_app(owner, app, generation, point, double_click);
     });
 }
 
@@ -1688,17 +1693,13 @@ fn uses_tray_double_click(icon: &LiveTrayIcon) -> bool {
     class.starts_with("Qt") && class.ends_with("WxTrayIconMessageWindowClass")
 }
 
-/// G HUB's Start menu shortcut targets its single-instance tray executable.
-/// Opening that target asks the existing tray process to start the separate UI.
-fn uses_single_instance_launcher(path: &str) -> bool {
-    file_lower(path) == "lghub_system_tray.exe"
-        && Path::new(path)
-            .parent()
-            .and_then(Path::file_name)
-            .is_some_and(|name| name.eq_ignore_ascii_case("system_tray"))
-}
-
-fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usize, point: POINT) {
+fn activate_background_app(
+    owner: usize,
+    mut app: BackgroundApp,
+    generation: usize,
+    point: POINT,
+    double_click: Option<bool>,
+) {
     if !activation_is_current(generation) {
         return;
     }
@@ -1773,54 +1774,64 @@ fn activate_background_app(owner: usize, mut app: BackgroundApp, generation: usi
         return;
     }
 
-    // G HUB opens its separate UI on a tray double-click. Its registered
-    // launcher also requests activation from the existing tray instance,
-    // including when we have no live notification callback for that instance.
-    if uses_single_instance_launcher(&app.exe_path) {
-        pins::launch_app(app.exe_path, None, false);
-        return;
-    }
-
-    // Ulanzi Studio restores its window through its stock Qt NIN_SELECT
-    // receiver. Use the verified process and receiver rather than relying on
-    // a synthesized mouse event.
-    if file_lower(&app.exe_path) == "ulanzideck.exe"
-        && pids.iter().any(|&pid| {
-            activation_is_current(generation)
-                && try_activate_tray_receiver(pid, QT_TRAY_WINDOW_TITLE)
+    let target = ExplorerTrayTarget {
+        tooltip: app.tooltip.as_deref(),
+        name: &app.name,
+        exe_path: &app.exe_path,
+        pid: app.pid,
+    };
+    let icons = live_tray::snapshot();
+    let icon = matching_live_tray_icon(&app, &icons)
+        .or_else(|| {
+            let mut by_path = app.clone();
+            by_path.pid = 0;
+            matching_live_tray_icon(&by_path, &icons)
         })
+        .filter(|icon| {
+            !icon.hidden
+                && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
+                && pids.contains(&icon.pid)
+        });
+    let use_double_click = double_click.unwrap_or_else(|| icon.is_some_and(uses_tray_double_click));
+    // Explorer knows the application's actual notification protocol. Prefer
+    // invoking its native button for a single-click when the executable has
+    // at most one registered icon; distinct icons need their exact registration.
+    let multiple_icons = icons
+        .iter()
+        .filter(|icon| !icon.hidden && icon.exe_path.eq_ignore_ascii_case(&app.exe_path))
+        .take(2)
+        .count()
+        > 1;
+    if !use_double_click
+        && !multiple_icons
+        && activation_is_current(generation)
+        && explorer_tray::forward_explorer_tray_primary_activation(&target, move || {
+            activation_is_current(generation)
+        })
+        .is_forwarded()
     {
         return;
     }
-
-    // Prefer the app's real notification icon over showing a hidden framework
-    // window: Qt applications must update their own internal visibility state.
-    let icons = live_tray::snapshot();
-    if let Some(icon) = matching_live_tray_icon(&app, &icons).or_else(|| {
-        let mut by_path = app.clone();
-        by_path.pid = 0;
-        matching_live_tray_icon(&by_path, &icons)
-    }) && !icon.hidden
-        && icon.exe_path.eq_ignore_ascii_case(&app.exe_path)
-        && pids.contains(&icon.pid)
+    if let Some(icon) = icon
         && activation_is_current(generation)
-        && live_tray::post_tray_primary_activation(icon, point, uses_tray_double_click(icon))
+        && live_tray::post_tray_primary_activation(icon, point, use_double_click)
             == TrayContextMenuResult::Posted
     {
         return;
     }
-    if activation_is_current(generation)
-        && explorer_tray::forward_explorer_tray_primary_activation(
-            &ExplorerTrayTarget {
-                tooltip: app.tooltip.as_deref(),
-                name: &app.name,
-                exe_path: &app.exe_path,
-                pid: app.pid,
-            },
-            move || activation_is_current(generation),
-        )
-        .is_forwarded()
-    {
+    if use_double_click {
+        if !multiple_icons
+            && activation_is_current(generation)
+            && explorer_tray::forward_explorer_tray_double_click(&target, point, move || {
+                activation_is_current(generation)
+            })
+            .is_forwarded()
+        {
+            return;
+        }
+        if activation_is_current(generation) {
+            show_action_error(0, &loc::t("ErrorOpenBackgroundApp"));
+        }
         return;
     }
     for &pid in &pids {
@@ -1875,9 +1886,10 @@ fn open_pinned_app_worker(owner: usize, pin_key: &str, generation: usize, point:
             },
             generation,
             point,
+            None,
         );
     } else if let Some(app) = match_pinned_app(&enumerate_background_apps(), pin_key).cloned() {
-        activate_background_app(owner, app, generation, point);
+        activate_background_app(owner, app, generation, point, None);
     } else {
         // Also covers AppsFolder / packaged targets, which are not files.
         activate_background_app(
@@ -1889,6 +1901,7 @@ fn open_pinned_app_worker(owner: usize, pin_key: &str, generation: usize, point:
             },
             generation,
             point,
+            None,
         );
     }
 }
@@ -3041,7 +3054,7 @@ pub(super) fn open_background_apps_flyout(
         match chosen {
             Some(1) => {
                 if let Some(app) = live_app.as_ref() {
-                    activate_or_relaunch(owner_hwnd, app, next_activation_generation());
+                    activate_or_relaunch(owner_hwnd, app, next_activation_generation(), None);
                 } else {
                     open_pinned_app(owner_hwnd, exe_path);
                 }
@@ -3085,8 +3098,10 @@ pub(super) fn open_background_apps_flyout(
     let live_pin_changes = pin_changes.clone();
     let mut primary_action: Option<u32> = None;
     let mut primary_generation = None;
+    let mut primary_double_click = false;
     let mut handle_live_update = |ev| match ev {
-        flyout::LiveEvent::Click(id) => {
+        flyout::LiveEvent::Click(id) | flyout::LiveEvent::DoubleClick(id) => {
+            primary_double_click = matches!(ev, flyout::LiveEvent::DoubleClick(_));
             if let Some((index, APP_ROW_PIN_OFFSET)) = decode_app_row_id(id) {
                 // Toggle pin in-place without closing the flyout so the user can
                 // pin/unpin multiple tray apps in one go, and keep the row in the
@@ -3207,7 +3222,12 @@ pub(super) fn open_background_apps_flyout(
                             let generation =
                                 primary_generation.unwrap_or_else(next_activation_generation);
                             if let Some(app) = app {
-                                activate_or_relaunch(owner_hwnd, app, generation);
+                                activate_or_relaunch(
+                                    owner_hwnd,
+                                    app,
+                                    generation,
+                                    Some(primary_double_click),
+                                );
                             } else {
                                 open_pinned_app_for_generation(owner_hwnd, path, generation);
                             }
@@ -3283,19 +3303,6 @@ mod tray_fix_tests {
             false,
             || panic!("visible window"),
             || false
-        ));
-    }
-
-    #[test]
-    fn ghub_launcher_exception_is_limited_to_the_tray_executable() {
-        assert!(super::uses_single_instance_launcher(
-            r"C:\Program Files\LGHUB\system_tray\lghub_system_tray.exe"
-        ));
-        assert!(!super::uses_single_instance_launcher(
-            r"C:\Program Files\LGHUB\lghub.exe"
-        ));
-        assert!(!super::uses_single_instance_launcher(
-            r"C:\Apps\system_tray\other.exe"
         ));
     }
 
