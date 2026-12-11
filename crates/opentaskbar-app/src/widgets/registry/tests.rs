@@ -160,7 +160,7 @@ fn dynamic_width_helpers_adapt_to_settings_and_counts() {
     s.date_style = ClockDateStyle::Hidden;
     assert!(clock_width_dips(&s) <= 122.0);
     assert_eq!(weather_width_dips(false), 196.0);
-    assert_eq!(weather_width_dips(true), 152.0);
+    assert_eq!(weather_width_dips(true), 120.0);
     assert_eq!(prayer_width_dips(false), 152.0);
     assert_eq!(prayer_width_dips(true), 90.0);
     // The full chip keeps the sparkline lanes (painted from 110 DIPs up); compact drops them.

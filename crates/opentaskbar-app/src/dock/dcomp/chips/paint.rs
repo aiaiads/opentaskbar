@@ -1680,7 +1680,8 @@ impl DcompEngine {
                             &well_b,
                         );
                         draw_glyph(glyph, well_rect, 15.0, weather_col, 0.98)?;
-                        let temp_fmt = if weather_show_range(width_dips) {
+                        let full_layout = weather_show_range(width_dips);
+                        let temp_fmt = if full_layout {
                             &fmt_18_b_l
                         } else {
                             &fmt_15_b_l
@@ -1694,9 +1695,13 @@ impl DcompEngine {
                             &p_brush,
                         );
                         let px = temp_l + temp_w + 5.0;
-                        let show_range = today_range.is_some() && weather_show_range(width_dips);
-                        let label_w = measure_text_w(place, &fmt_11_b_l).max(measure_text_w(condition, &fmt_10_l));
-                        let width_dips = reserve_motif(px + label_w + if show_range { 58.0 } else { 0.0 })?;
+                        let show_range = today_range.is_some() && full_layout;
+                        let width_dips = if full_layout {
+                            let label_w = measure_text_w(place, &fmt_11_b_l).max(measure_text_w(condition, &fmt_10_l));
+                            reserve_motif(px + label_w + if show_range { 58.0 } else { 0.0 })?
+                        } else {
+                            width_dips
+                        };
                         let pr = if show_range {
                             width_dips - 58.0
                         } else {
@@ -2364,24 +2369,34 @@ impl DcompEngine {
                         draw_vdiv(sx + sw + 5.5, (height_dips - 12.0).max(16.0));
                         sx + sw + 11.5
                     } else {
-                        10.0
+                        8.0
                     };
 
                     let mid = height_dips * 0.5;
-                    // The unit column is as wide as the widest measured unit (localised
-                    // unit strings differ), never a fixed 34 DIP.
-                    let unit_w = [down.as_str(), up.as_str()]
-                        .iter()
-                        .map(|t| t.rsplit_once(' ').map_or(0.0, |(_, unit)| measure_text_w(unit, &fmt_10_l)))
-                        .fold(0.0_f32, f32::max);
-                    let unit_x = (width_dips - 7.0 - unit_w).max(rx + 36.0);
+                    // Keep the aligned unit column alongside the full-size charts.
+                    let aligned_unit_x = (!*compact).then(|| {
+                        let unit_w = [down.as_str(), up.as_str()]
+                            .iter()
+                            .map(|t| t.rsplit_once(' ').map_or(0.0, |(_, unit)| measure_text_w(unit, &fmt_10_l)))
+                            .fold(0.0_f32, f32::max);
+                        (width_dips - 7.0 - unit_w).max(rx + 36.0)
+                    });
+                    let num_x = rx + 12.5;
                     for (glyph, col, text, y_top, y_bot, num_top, num_bot) in [
                         ("\u{E74A}", up_col, up.as_str(), (mid - 14.0).max(2.0), mid, (mid - 15.0).max(2.0), mid + 1.0),
                         ("\u{E74B}", down_col, down.as_str(), mid, (mid + 14.0).min(height_dips - 2.0), mid - 1.0, (mid + 15.0).min(height_dips - 2.0)),
                     ] {
                         let (num, unit) = text.rsplit_once(' ').unwrap_or((text, ""));
+                        let unit_x = aligned_unit_x.unwrap_or_else(|| {
+                            if unit.is_empty() {
+                                return width_dips - 3.0;
+                            }
+                            // Leave two DIPs between the measured number and its unit.
+                            let latest = (width_dips - 5.0 - measure_text_w(unit, &fmt_10_l)).max(num_x + 3.0);
+                            (num_x + measure_text_w(num, &fmt_11_b_l) + 2.0).min(latest)
+                        });
                         draw_glyph(glyph, rect(rx, y_top, rx + 11.0, y_bot), 9.5, col, 0.98)?;
-                        draw_text(num, &fmt_11_b_l, rect(rx + 12.5, num_top, unit_x - 2.0, num_bot), &p_brush);
+                        draw_text(num, &fmt_11_b_l, rect(num_x, num_top, unit_x - 2.0, num_bot), &p_brush);
                         draw_text(unit, &fmt_10_l, rect(unit_x, y_top, width_dips - 5.0, num_bot.min(y_bot + 1.0)), &s_brush);
                     }
                 }

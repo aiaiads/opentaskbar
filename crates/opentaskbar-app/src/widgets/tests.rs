@@ -1278,7 +1278,7 @@ fn per_widget_density_drives_weather_and_storage_compact_widths() {
         .insert("storage".to_owned(), WidgetDensityMode::Compact);
     assert_eq!(
         runtime.widget_width_dips_with_settings("weather", &settings),
-        152.0
+        120.0
     );
     assert!(runtime.widget_width_dips_with_settings("storage", &settings) < full_storage);
     let WidgetChipSpec::Storage { drives } = runtime.chip_spec("storage", &settings, true) else {
@@ -1360,9 +1360,9 @@ fn semantic_compact_widgets_do_not_double_compact_under_compact_density() {
     };
 
     for (id, expected) in [
-        ("weather", 152.0_f32),
+        ("weather", 120.0_f32),
         ("prayer", 90.0_f32),
-        ("netspeed", 96.0_f32),
+        ("netspeed", 88.0_f32),
     ] {
         let density = opentaskbar_core::settings::widget_density_for(&settings, id);
         let width = runtime.widget_width_dips_for_density(id, &settings, density);

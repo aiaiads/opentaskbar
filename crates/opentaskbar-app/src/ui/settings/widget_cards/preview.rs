@@ -1464,7 +1464,7 @@ impl SettingsView {
                         || (raw.to_owned(), String::new()),
                         |(n, u)| (n.to_owned(), u.to_owned()),
                     );
-                    hrow(4.0)
+                    hrow(if compact { 2.0 } else { 4.0 })
                         .child(icon_glyph(glyph, 9.0, crate::design::gpui_rgba(tint, 0xff)))
                         .child(txt_w(11.0, gpui::FontWeight::SEMIBOLD, fg, num))
                         .child(txt(9.5, sub, unit))
