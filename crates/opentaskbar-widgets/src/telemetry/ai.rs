@@ -347,6 +347,16 @@ impl AiUsageSnapshot {
 /// network), so one rejected request does not blank the chip.
 const AI_STALE_READINGS_TTL: Duration = Duration::from_mins(30);
 
+/// Current stable fingerprint of the credential stored for `provider_id`, or
+/// empty when the provider has no readable credential. Full-detail completion
+/// handlers compare a fetched payload's `credential_id` against this so a
+/// rotation mid-flight drops the old account's result. Call from a worker
+/// thread: resolving some providers reads local CLI session files.
+pub fn ai_provider_credential_id(provider_id: &str) -> String {
+    read_provider_token(provider_id)
+        .map_or_else(String::new, |(token, _)| credential_fingerprint(&token))
+}
+
 /// Stable non-secret fingerprint of a credential (FNV-1a over the token bytes),
 /// used only for equality comparisons between snapshots of one provider.
 fn credential_fingerprint(token: &str) -> String {
@@ -1523,6 +1533,7 @@ pub fn fetch_ai_snapshot(provider_id: &str) -> AiUsageSnapshot {
             plan: detail.plan,
             credit_ratio: detail.credit_ratio,
             windows: detail.windows,
+            credential_id: detail.credential_id.clone(),
             last_fetch: Some(Instant::now()),
             ..Default::default()
         };
@@ -1943,6 +1954,8 @@ fn fetch_ai_detail(id: &str, include_usage: bool) -> AiFullDetail {
             out.error = Some("sign_in".to_owned());
             return out;
         };
+        out.credential_id
+            .clone_from(&credential_fingerprint(&token));
         let auth = format!("Bearer {token}");
         let headers = [
             ("Authorization", auth.as_str()),
@@ -1994,11 +2007,13 @@ fn fetch_ai_detail(id: &str, include_usage: bool) -> AiFullDetail {
         } else {
             body
         };
-        return parse_full_detail(&merged, "aiusage_cursor").unwrap_or(AiFullDetail {
+        let mut detail = parse_full_detail(&merged, "aiusage_cursor").unwrap_or(AiFullDetail {
             provider_id: id.to_owned(),
             error: Some("load".to_owned()),
-            ..out
+            ..out.clone()
         });
+        detail.credential_id.clone_from(&out.credential_id);
+        return detail;
     }
 
     let (host, path, extra_headers): (&str, &str, Vec<(&str, String)>) = match provider.as_str() {
@@ -2027,6 +2042,8 @@ fn fetch_ai_detail(id: &str, include_usage: bool) -> AiFullDetail {
         out.error = Some("sign_in".to_owned());
         return out;
     };
+    out.credential_id
+        .clone_from(&credential_fingerprint(&token));
     let auth = format!("Bearer {token}");
     let account = account.filter(|a| !a.is_empty());
     let mut headers: Vec<(&str, &str)> = vec![("Authorization", &auth)];
@@ -2062,8 +2079,9 @@ fn fetch_ai_detail(id: &str, include_usage: bool) -> AiFullDetail {
     let mut detail = parse_full_detail(&body, &provider).unwrap_or(AiFullDetail {
         provider_id: id.to_owned(),
         error: Some("load".to_owned()),
-        ..out
+        ..out.clone()
     });
+    detail.credential_id.clone_from(&out.credential_id);
     if include_usage
         && host == "ollama.com"
         && detail.error.is_none()

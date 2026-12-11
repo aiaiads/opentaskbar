@@ -776,6 +776,56 @@ fn cached_ai_full_detail_is_rendered_instead_of_default() {
 }
 
 #[test]
+fn cached_ai_full_detail_from_a_rotated_credential_is_hidden() {
+    // Regression (W-01): a full detail fetched under the previous token must
+    // not be served once the chip snapshot carries a new credential
+    // fingerprint, even inside the 600 s cache TTL.
+    let runtime = WidgetRuntime::default();
+    let full = telemetry::AiFullDetail {
+        provider_id: "aiusage_claude".to_owned(),
+        credential_id: "fnv1a:old-account".to_owned(),
+        ..Default::default()
+    };
+    runtime
+        .ai_full
+        .lock()
+        .unwrap()
+        .insert("aiusage_claude".to_owned(), (Instant::now(), full));
+    runtime.ai_usage.lock().unwrap().providers.insert(
+        "aiusage_claude".to_owned(),
+        telemetry::AiUsageSnapshot {
+            credential_id: "fnv1a:new-account".to_owned(),
+            ..Default::default()
+        },
+    );
+    assert!(runtime.ai_full_detail("aiusage_claude").is_none());
+
+    // Same credential again: the cached detail is served.
+    runtime
+        .ai_usage
+        .lock()
+        .unwrap()
+        .providers
+        .get_mut("aiusage_claude")
+        .unwrap()
+        .credential_id = "fnv1a:old-account".to_owned();
+    assert!(runtime.ai_full_detail("aiusage_claude").is_some());
+}
+
+#[test]
+fn bool_flight_guard_releases_the_claim_on_drop() {
+    // Regression (W-07): the stats-top / system-info workers rely on this
+    // guard so a panic cannot wedge their in-flight flag forever.
+    let in_flight = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    {
+        let _guard = BoolFlightGuard {
+            in_flight: Arc::clone(&in_flight),
+        };
+    }
+    assert!(!in_flight.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[test]
 fn stopped_stopwatch_centiseconds_do_not_drift() {
     let mut runtime = WidgetRuntime::default();
     let settings = DockSettings::default();

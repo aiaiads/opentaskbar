@@ -280,7 +280,7 @@ pub struct WidgetRuntime {
     /// Full `ai_fetch_full` payloads keyed by provider id. Never rendered as `default()`: the
     /// flyout reads the last successfully fetched spend / breakdown / reset / plan / limit data.
     pub(crate) ai_full: Arc<Mutex<HashMap<String, (Instant, telemetry::AiFullDetail)>>>,
-    pub(crate) ai_full_in_flight: Arc<Mutex<HashSet<String>>>,
+    pub(crate) ai_full_in_flight: Arc<Mutex<AiFullFlightState>>,
     /// Earliest automatic retry after a failed full-detail fetch, keyed by provider id.
     pub(crate) ai_full_retry_at: Arc<Mutex<HashMap<String, Instant>>>,
     /// Shared cache for opt-in Developer analytics widgets (Plausible, DataFast, Dub).
@@ -372,6 +372,50 @@ pub struct WidgetRuntime {
     /// allocation-free, so `tick` re-checks it every frame and only rescans the enabled set when
     /// a settings reload actually changed something.
     pub(crate) release_fingerprint: Option<u64>,
+}
+
+/// Single-flight state for full AI detail fetches: the in-flight set and
+/// the generation counter live under one mutex so claiming a slot and
+/// capturing its generation are atomic. Disabling the AI widget bumps the
+/// generation (`invalidate`), and a worker started before that can neither
+/// write its (now other-account) result back nor release a newer claim —
+/// the resurrection the bare `HashSet` allowed.
+#[derive(Default)]
+pub(crate) struct AiFullFlightState {
+    pub(crate) generation: u64,
+    pub(crate) in_flight: HashSet<String>,
+}
+
+impl AiFullFlightState {
+    /// Claims the slot for `id`, returning the generation the worker must
+    /// commit against, or `None` when a fetch is already running.
+    pub(crate) fn claim(&mut self, id: &str) -> Option<u64> {
+        if !self.in_flight.insert(id.to_owned()) {
+            return None;
+        }
+        Some(self.generation)
+    }
+
+    /// Bumps the generation and drops every claim (widget disabled). Claims
+    /// are re-created by the next `claim`; stale workers fail the generation
+    /// check and cannot release the new claim because their captured
+    /// generation no longer matches.
+    pub(crate) fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.in_flight.clear();
+        self.in_flight.shrink_to_fit();
+    }
+
+    /// Releases `id`'s claim only when it still belongs to `generation`.
+    pub(crate) fn release_claim(&mut self, id: &str, generation: u64) {
+        if self.generation == generation {
+            self.in_flight.remove(id);
+        }
+    }
+
+    pub(crate) fn is_current(&self, generation: u64) -> bool {
+        self.generation == generation
+    }
 }
 
 impl Default for WidgetRuntime {
@@ -479,7 +523,7 @@ impl WidgetRuntime {
             ai_usage: Arc::new(Mutex::new(telemetry::AiUsageCache::default())),
             social: Arc::new(Mutex::new(telemetry::SocialCache::default())),
             ai_full: Arc::new(Mutex::new(HashMap::new())),
-            ai_full_in_flight: Arc::new(Mutex::new(HashSet::new())),
+            ai_full_in_flight: Arc::new(Mutex::new(AiFullFlightState::default())),
             ai_full_retry_at: Arc::new(Mutex::new(HashMap::new())),
             analytics: Arc::new(Mutex::new(telemetry::AnalyticsCache::default())),
             analytics_live_update: Arc::new(Mutex::new(None)),

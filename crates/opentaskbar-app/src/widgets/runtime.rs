@@ -113,6 +113,20 @@ impl Drop for PrivacyFlightGuard {
     }
 }
 
+/// Releases a boolean single-flight claim on worker exit, including panic
+/// unwind. Same contract as [`PrivacyFlightGuard`], for the stats top-process
+/// sweep and the SystemInfo read whose `*_loading`/`in_flight` flags would
+/// otherwise wedge forever after one panic.
+pub struct BoolFlightGuard {
+    pub(crate) in_flight: Arc<AtomicBool>,
+}
+
+impl Drop for BoolFlightGuard {
+    fn drop(&mut self) {
+        self.in_flight.store(false, Ordering::Release);
+    }
+}
+
 pub fn wireless_kind_to_bt(kind: wireless_battery::WirelessDeviceKind) -> BluetoothDeviceKind {
     match kind {
         wireless_battery::WirelessDeviceKind::Mouse => BluetoothDeviceKind::Mouse,
@@ -913,8 +927,10 @@ impl WidgetRuntime {
                 full.shrink_to_fit();
             }
             if let Ok(mut in_flight) = self.ai_full_in_flight.lock() {
-                in_flight.clear();
-                in_flight.shrink_to_fit();
+                // Bump the generation so a full-detail worker started before
+                // the disable drops its result instead of resurrecting the
+                // cleared cache entry (and cannot release a newer claim).
+                in_flight.invalidate();
             }
             if let Ok(mut retry_at) = self.ai_full_retry_at.lock() {
                 retry_at.clear();
@@ -1060,20 +1076,28 @@ impl WidgetRuntime {
         let slot = Arc::clone(&self.system_info);
         let loading = Arc::clone(&self.system_info_loading);
         let live_update = Arc::clone(&self.stats_live_update);
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("otb-sysinfo".to_owned())
             .spawn(move || {
+                let _flight = BoolFlightGuard {
+                    in_flight: Arc::clone(&loading),
+                };
                 let info = super::system_info::SystemInfo::read();
                 if let Ok(mut guard) = slot.lock() {
                     *guard = Some(info);
                 }
-                loading.store(false, Ordering::Release);
                 if let Ok(guard) = live_update.lock()
                     && let Some(handle) = guard.as_ref()
                 {
                     handle.notify();
                 }
-            });
+            })
+            .is_ok();
+        if !spawned {
+            // The CAS claim above must be handed back, otherwise the missing
+            // worker wedges every later ensure call.
+            self.system_info_loading.store(false, Ordering::Release);
+        }
     }
 
     /// Samples every System Stats reading and its chart history. Runs on the
@@ -2367,6 +2391,9 @@ impl WidgetRuntime {
         let spawned = std::thread::Builder::new()
             .name("opentaskbar-stats".to_owned())
             .spawn(move || {
+                let _flight = BoolFlightGuard {
+                    in_flight: Arc::clone(&in_flight),
+                };
                 let top = telemetry::sample_top_processes(5)
                     .into_iter()
                     .map(|proc| {
