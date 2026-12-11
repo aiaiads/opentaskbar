@@ -271,6 +271,15 @@ pub fn subscribe_updates(hwnd: usize, message: u32) {
         .insert(hwnd, message);
 }
 
+pub fn unsubscribe_updates(hwnd: usize) {
+    if let Some(targets) = UPDATE_TARGETS.get() {
+        targets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&hwnd);
+    }
+}
+
 fn notify_updates() {
     let Some(targets) = UPDATE_TARGETS.get() else {
         return;

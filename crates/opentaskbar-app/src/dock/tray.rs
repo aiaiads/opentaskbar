@@ -275,43 +275,6 @@ struct TrayFlyoutSnapshot {
     icons: HashMap<String, FlyoutIcon>,
 }
 
-struct OpenTrayFlyout {
-    hwnd: usize,
-    handle: flyout::LiveUpdateHandle,
-    changes: Arc<Mutex<Vec<(String, bool)>>>,
-}
-
-static OPEN_TRAY_FLYOUT: OnceLock<Mutex<Option<OpenTrayFlyout>>> = OnceLock::new();
-
-pub(super) fn notify_tray_flyout() {
-    let handle = OPEN_TRAY_FLYOUT.get().and_then(|slot| {
-        slot.lock()
-            .ok()?
-            .as_ref()
-            .map(|flyout| flyout.handle.clone())
-    });
-    if let Some(handle) = handle {
-        handle.notify();
-    }
-}
-
-pub(super) fn take_pending_pin_changes(hwnd: usize) -> Vec<(String, bool)> {
-    let Some(changes) = OPEN_TRAY_FLYOUT.get().and_then(|slot| {
-        let guard = slot.lock().ok()?;
-        guard
-            .as_ref()
-            .filter(|flyout| flyout.hwnd == hwnd)
-            .map(|flyout| flyout.changes.clone())
-    }) else {
-        return Vec::new();
-    };
-    std::mem::take(
-        &mut *changes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    )
-}
-
 static LAST_TRAY_SNAPSHOT: OnceLock<Mutex<Option<TrayFlyoutSnapshot>>> = OnceLock::new();
 
 fn last_tray_snapshot_cell() -> &'static Mutex<Option<TrayFlyoutSnapshot>> {
@@ -2908,8 +2871,8 @@ fn build_tray_flyout_spec(
 }
 
 /// Opens our shared `DockFlyout` for Background Apps with icons, scroll overflow, and right-click menu.
-/// Returns all pin/unpin mutations performed during the session; pin toggles update
-/// the flyout live without closing it so multiple items can be adjusted in one go.
+/// Live updates also refresh the dock through the caller's existing mutable borrow.
+/// Returns any mutations still pending when the popup closes.
 pub(super) fn open_background_apps_flyout(
     owner_hwnd: usize,
     is_dark: bool,
@@ -2917,9 +2880,9 @@ pub(super) fn open_background_apps_flyout(
     anchor_center_x_px: i32,
     anchor_bottom_y_px: i32,
     edge: flyout::FlyoutEdge,
-    pinned_paths: &[String],
+    on_dock_update: &mut dyn FnMut(Vec<(String, bool)>),
 ) -> Vec<(String, bool)> {
-    let pinned_paths = Arc::new(Mutex::new(pinned_paths.to_vec()));
+    let pinned_paths = Arc::new(Mutex::new(settings.user_pinned_background_apps.clone()));
     let pins_in_flyout_only = tray_pins_in_flyout_only(settings);
     let initial_pins = pinned_paths
         .lock()
@@ -2981,22 +2944,10 @@ pub(super) fn open_background_apps_flyout(
             pins.push(pin_spec.clone());
         }
         changes.push((pin_spec, !was_pinned));
-        // SAFETY: owner_hwnd is the dock window that opened this flyout. The
-        // owner drains and persists the changes using its normal settings path.
-        unsafe {
-            PostMessageW(owner_hwnd as HWND, super::WM_APP_ICONS, 0, 0);
-        }
+        update.notify();
     };
 
     let pin_changes: Arc<Mutex<Vec<(String, bool)>>> = Arc::new(Mutex::new(Vec::new()));
-    *OPEN_TRAY_FLYOUT
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(OpenTrayFlyout {
-        hwnd: owner_hwnd,
-        handle: update.clone(),
-        changes: pin_changes.clone(),
-    });
     let rc_pins = pinned_paths.clone();
     let rc_changes = pin_changes.clone();
     let rc_update = update.clone();
@@ -3224,6 +3175,12 @@ pub(super) fn open_background_apps_flyout(
             }
         }
         flyout::LiveEvent::Update => {
+            let changes = std::mem::take(
+                &mut *live_pin_changes
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            on_dock_update(changes);
             let current_icons: std::collections::HashSet<_> = live_tray::cached_snapshot()
                 .iter()
                 .map(LiveTrayIcon::identity_key)
@@ -3271,10 +3228,6 @@ pub(super) fn open_background_apps_flyout(
         FlyoutOptions::tray().with_edge(edge),
         &mut handle_live_update,
     );
-    *OPEN_TRAY_FLYOUT
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     let primary = primary_action.or(match action {
         Some(FlyoutAction::Primary(id)) => Some(id),
         _ => None,
