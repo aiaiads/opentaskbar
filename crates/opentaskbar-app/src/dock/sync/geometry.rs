@@ -310,6 +310,12 @@ impl DockState {
             .iter()
             .map(|key| icon_cache::hover_variant_key(key, true))
             .collect();
+        let live_tray_keys: Vec<String> = self
+            .settings
+            .user_pinned_background_apps
+            .iter()
+            .map(|pin| tray::live_pin_surface_key(pin))
+            .collect();
         let keep: HashSet<&str> = slot_icon_keys
             .iter()
             .map(String::as_str)
@@ -319,6 +325,7 @@ impl DockState {
                     .filter_map(|slot| slot.secondary_icon_source.as_deref()),
             )
             .chain(hover_keys.iter().map(String::as_str))
+            .chain(live_tray_keys.iter().map(String::as_str))
             .chain(
                 self.settings
                     .user_pinned_background_apps

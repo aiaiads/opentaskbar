@@ -98,7 +98,7 @@ const PROCESS_ICON_CACHE_MAX_BYTES: usize = 384 * 1024;
 const WORKER_REQUEST_DEADLINE: Duration = Duration::from_millis(1500);
 const HWND_ICON_TIMEOUT_MS: u32 = 150;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawIcon {
     pub width: u32,
     pub height: u32,
@@ -1023,6 +1023,15 @@ fn hbitmap_to_bgra(bitmap: SYS_HBITMAP, premultiplied: bool) -> Option<RawIcon> 
 /// Extracts an `HICON` to top-down straight BGRA32, supporting 32bpp alpha icons,
 /// legacy color+AND-mask icons, and monochrome mask-only icons (`hbmColor == null`).
 pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
+    decode_hicon(hicon, false)
+}
+
+/// A notification icon may intentionally submit a fully transparent frame.
+pub fn tray_hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
+    decode_hicon(hicon, true)
+}
+
+fn decode_hicon(hicon: HICON, allow_transparent: bool) -> Option<RawIcon> {
     if hicon.is_null() {
         return None;
     }
@@ -1145,10 +1154,12 @@ pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
                 }
             }
 
-            return has_visible_pixels(&pixels, width, height).then(|| RawIcon {
-                width,
-                height,
-                pixels: Arc::from(pixels),
+            return (allow_transparent || has_visible_pixels(&pixels, width, height)).then(|| {
+                RawIcon {
+                    width,
+                    height,
+                    pixels: Arc::from(pixels),
+                }
             });
         }
 
@@ -1224,7 +1235,7 @@ pub(crate) fn hicon_to_bgra(hicon: HICON) -> Option<RawIcon> {
             }
         }
 
-        has_visible_pixels(&pixels, width, height).then(|| RawIcon {
+        (allow_transparent || has_visible_pixels(&pixels, width, height)).then(|| RawIcon {
             width,
             height,
             pixels: Arc::from(pixels),

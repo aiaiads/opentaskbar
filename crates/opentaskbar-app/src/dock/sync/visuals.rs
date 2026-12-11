@@ -101,8 +101,7 @@ impl DockState {
                 };
                 pin.hover_vel = 0.0;
                 let pressed = self
-                    .settings
-                    .user_pinned_background_apps
+                    .active_tray_pins
                     .get(idx)
                     .is_some_and(|p| self.pressed_tray_pin.as_deref() == Some(p.as_str()));
                 pin.press_scale = if pressed { 0.86 } else { 1.0 };
@@ -505,8 +504,7 @@ impl DockState {
                 SPRING_TRAILING_HOVER,
             );
             let pressed = self
-                .settings
-                .user_pinned_background_apps
+                .active_tray_pins
                 .get(idx)
                 .is_some_and(|p| self.pressed_tray_pin.as_deref() == Some(p.as_str()));
             let pt = if pressed { 0.86 } else { 1.0 };
