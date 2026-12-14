@@ -15,9 +15,8 @@
 //! 2. One cached `FindAll` per host lists the tray buttons. Windows 11 XAML
 //!    hosts contribute only `SystemTray.*` buttons (never taskbar app buttons);
 //!    classic hosts contribute their toolbar buttons.
-//! 3. A button is chosen only when it is the *unique* best match for the app's
-//!    tooltip, display name or executable stem, so an ambiguous tray never
-//!    receives a click meant for another icon.
+//! 3. Prefer the registered icon's rectangle for XAML activation. Fall back to
+//!    a unique match by tooltip, display name or executable stem.
 //! 4. The click is forwarded only when the button is on screen:
 //!    - XAML buttons get `IUIAutomationElement3::ShowContextMenu`, the same
 //!      route as the keyboard context-menu key. Synthesized `WM_RBUTTON*`
@@ -48,9 +47,9 @@ use windows::Win32::Foundation::HWND as WinHwnd;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationElement3,
-    IUIAutomationInvokePattern, TreeScope_Descendants, UIA_BoundingRectanglePropertyId,
-    UIA_ButtonControlTypeId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_InvokePatternId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    IUIAutomationInvokePattern, TreeScope_Descendants, UIA_AutomationIdPropertyId,
+    UIA_BoundingRectanglePropertyId, UIA_ButtonControlTypeId, UIA_ClassNamePropertyId,
+    UIA_ControlTypePropertyId, UIA_InvokePatternId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
 };
 use windows::core::Interface;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
@@ -357,6 +356,7 @@ fn select_unique_match(ranks: &[Option<MatchRank>]) -> Option<usize> {
 
 /// Pure snapshot of one Explorer tray button read through UIA.
 struct TrayButton {
+    notification_item: bool,
     label: String,
     rect: RECT,
     offscreen: bool,
@@ -556,6 +556,7 @@ fn collect_buttons(
     unsafe {
         let cache = automation.CreateCacheRequest().ok()?;
         for property in [
+            UIA_AutomationIdPropertyId,
             UIA_NamePropertyId,
             UIA_ClassNamePropertyId,
             UIA_ControlTypePropertyId,
@@ -592,6 +593,10 @@ fn collect_buttons(
                     continue;
                 };
                 let button = TrayButton {
+                    notification_item: host.kind == TrayHostKind::Xaml
+                        && element
+                            .CachedAutomationId()
+                            .is_ok_and(|id| id == "NotifyItemIcon"),
                     label: element
                         .CachedName()
                         .map(|name| name.to_string())
@@ -892,16 +897,36 @@ fn double_click_native_point(
     ExplorerTrayForward::ClickPosted
 }
 
+impl RegisteredTrayIcon {
+    fn rect(&self, target_pid: u32) -> Option<RECT> {
+        if self.hwnd != 0 && window_pid(self.hwnd as HWND) != target_pid {
+            return None;
+        }
+        crate::tray_host::notification_icon_rect(self.hwnd, self.uid, self.guid.as_deref())
+    }
+}
+
+// A collapsed overflow reports the chevron's rectangle for every hidden icon.
+// Only an actual notification item can identify the registered button.
+fn registered_button<'a>(
+    buttons: impl Iterator<Item = &'a TrayButton>,
+    rect: RECT,
+) -> Option<usize> {
+    let center = rect_center(rect)?;
+    let mut matches = buttons.enumerate().filter(|(_, button)| {
+        button.notification_item && pt_in_rect(&button.rect, center.x, center.y)
+    });
+    let (index, _) = matches.next()?;
+    matches.next().is_none().then_some(index)
+}
+
 fn registered_overflow_point(
     icon: &RegisteredTrayIcon,
     target_pid: u32,
     explorer_pid: u32,
 ) -> Option<POINT> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
-    if icon.hwnd != 0 && window_pid(icon.hwnd as HWND) != target_pid {
-        return None;
-    }
-    let rect = crate::tray_host::notification_icon_rect(icon.hwnd, icon.uid, icon.guid.as_deref())?;
+    let rect = icon.rect(target_pid)?;
     let point = rect_center(rect)?;
     // SAFETY: read-only hit test. The collapsed chevron, other windows and
     // offscreen buttons must never receive the forwarded mouse gesture.
@@ -969,9 +994,13 @@ fn find_and_forward(
     let Some(buttons) = collect_buttons(&automation, &tray.hosts) else {
         return ExplorerTrayForward::Unavailable;
     };
-    let Some((element, button)) =
-        select_preferred_button(buttons.iter().map(|(_, button)| button), keys)
-            .and_then(|index| buttons.get(index))
+    let candidates = || buttons.iter().map(|(_, button)| button);
+    let registered = registration
+        .rect(target_pid)
+        .and_then(|rect| registered_button(candidates(), rect));
+    let Some((element, button)) = registered
+        .or_else(|| select_preferred_button(candidates(), keys))
+        .and_then(|index| buttons.get(index))
     else {
         return ExplorerTrayForward::NotFound;
     };
@@ -1123,7 +1152,7 @@ fn forward_explorer_tray(
     is_current: impl Fn() -> bool + Send + 'static,
 ) -> ExplorerTrayForward {
     let keys = MatchKeys::new(target);
-    if keys.is_empty() {
+    if keys.is_empty() && target.guid.is_none() && (target.hwnd == 0 || target.uid.is_none()) {
         return ExplorerTrayForward::NotFound;
     }
     let Some(tray) = discover_explorer_tray() else {

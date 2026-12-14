@@ -27,6 +27,7 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
 
 fn button(label: &str, rect: RECT, offscreen: bool) -> TrayButton {
     TrayButton {
+        notification_item: true,
         label: label.to_owned(),
         rect,
         offscreen,
@@ -138,12 +139,14 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
         r"C:\Program Files (x86)\Steam\steam.exe",
     ));
     let xaml_hidden = TrayButton {
+        notification_item: true,
         label: "Steam".to_owned(),
         rect: rect(0, 0, 0, 0),
         offscreen: true,
         kind: TrayHostKind::Xaml,
     };
     let classic_dup = TrayButton {
+        notification_item: false,
         label: "Steam".to_owned(),
         rect: rect(1700, 1040, 1732, 1080),
         offscreen: false,
@@ -159,6 +162,31 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
         select_preferred_button([&xaml_hidden, &xaml_hidden, &classic_dup], &keys),
         None,
         "ambiguous XAML matches must not fall through to a legacy duplicate"
+    );
+}
+
+#[test]
+fn registered_icons_match_localized_and_changing_labels_but_never_the_chevron() {
+    let chevron = TrayButton {
+        notification_item: false,
+        ..button("Show hidden icons", rect(0, 0, 48, 64), false)
+    };
+    let chat = button(" 微信", rect(48, 0, 104, 64), true);
+    let traffic = button("↑460.7 KB/s", rect(104, 0, 160, 64), false);
+    let buttons = [&chevron, &chat, &traffic];
+    assert_eq!(registered_button(buttons.into_iter(), chat.rect), Some(1));
+    assert_eq!(
+        registered_button(buttons.into_iter(), traffic.rect),
+        Some(2)
+    );
+    assert_eq!(registered_button(buttons.into_iter(), chevron.rect), None);
+    assert_eq!(
+        registered_button([&chat, &chat].into_iter(), chat.rect),
+        None
+    );
+    assert_eq!(
+        registered_button(buttons.into_iter(), rect(48, 0, 48, 0)),
+        None
     );
 }
 
