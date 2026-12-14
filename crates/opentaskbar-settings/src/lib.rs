@@ -244,9 +244,9 @@ fn settings_window_options_for(
 
 pub fn run_settings_window() {
     // Single-instance Settings even for external launches: a second `--settings` process
-    // focuses the existing window and exits. The lock lives until this function returns.
+    // focuses the existing window and exits.
     opentaskbar_core::log::info("Settings: startup requested");
-    let Some(_instance_lock) = window_chrome::acquire_settings_instance() else {
+    let Some(instance_lock) = window_chrome::acquire_settings_instance() else {
         opentaskbar_core::log::info("Settings: instance acquisition declined");
         return;
     };
@@ -317,6 +317,7 @@ pub fn run_settings_window() {
                 }
             }
         });
+    drop(instance_lock);
     opentaskbar_design::d2d::release_thread_resources();
     opentaskbar_design::spatial_glass::release_thread_resources();
     opentaskbar_design::spatial_glass::release_shared_resources();

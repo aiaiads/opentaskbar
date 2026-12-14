@@ -5,6 +5,7 @@
 #![allow(clippy::let_underscore_untyped)]
 #![allow(clippy::manual_midpoint)]
 use std::future::Future;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -40,7 +41,7 @@ use opentaskbar_platform::win32_helpers::{set_window_long_ptr, wide};
 
 /// Window property that marks the live Settings HWND (cross-process, via a global atom).
 pub const SETTINGS_WINDOW_PROP: &str = "OpenTaskbarSettingsWindow";
-/// Per-session named mutex owned by the running `--settings` process.
+/// Per-session named mutex held while the Settings window is running.
 pub const SETTINGS_MUTEX_NAME: &str = r"Local\OpenTaskbar.SettingsWindow";
 /// `SetWindowSubclass` id for the non-client subclass.
 pub const NC_SUBCLASS_ID: usize = 0x4F54_4E43; // "OTNC"
@@ -479,42 +480,63 @@ pub fn focus_existing_settings_window() -> bool {
     true
 }
 
-/// Per-session ownership of the Settings window, held for the `--settings` process lifetime.
+/// Release the single-instance handle before graphics driver shutdown, which
+/// can outlive the window indefinitely.
 pub struct SettingsInstanceLock {
-    _handle: isize,
+    _handle: Option<OwnedHandle>,
 }
 
 /// Acquires the Settings single-instance lock. `None` means another `--settings` process
 /// already owns it; that process' window has then been focused (it may still be starting,
 /// so the lookup is retried briefly).
 pub fn acquire_settings_instance() -> Option<SettingsInstanceLock> {
-    let name = wide(SETTINGS_MUTEX_NAME);
-    // SAFETY: named mutex with a NUL-terminated name; the handle stays open (and owned) for
-    // the rest of the process, released by the OS on exit.
-    let (handle, already_exists) = unsafe {
-        let handle = create_mutex_w(std::ptr::null(), 0, name.as_ptr());
-        (handle, GetLastError() == ERROR_ALREADY_EXISTS)
-    };
-    if handle == 0 {
-        // Cannot coordinate: fall back to the window lookup only.
-        return if focus_existing_settings_window() {
-            None
-        } else {
-            Some(SettingsInstanceLock { _handle: 0 })
+    acquire_instance(SETTINGS_MUTEX_NAME, focus_existing_settings_window)
+}
+
+fn acquire_instance(name: &str, mut focus: impl FnMut() -> bool) -> Option<SettingsInstanceLock> {
+    let name = wide(name);
+    for attempt in 0..=30 {
+        // SAFETY: name is NUL-terminated and GetLastError immediately follows creation.
+        let (handle, exists) = unsafe {
+            let handle = create_mutex_w(std::ptr::null(), 0, name.as_ptr());
+            (handle, GetLastError() == ERROR_ALREADY_EXISTS)
         };
-    }
-    if !already_exists {
-        return Some(SettingsInstanceLock { _handle: handle });
-    }
-    for _ in 0..30 {
-        if focus_existing_settings_window() {
+        if handle == 0 {
+            return (!focus()).then_some(SettingsInstanceLock { _handle: None });
+        }
+        // SAFETY: CreateMutexW returned a new, non-null handle owned by this call.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle as _) };
+        if !exists {
+            return Some(SettingsInstanceLock {
+                _handle: Some(handle),
+            });
+        }
+        // Never keep another instance's mutex alive while waiting for its
+        // window to appear or for a closing window to release ownership.
+        drop(handle);
+        if focus() || attempt == 30 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    // Keep the handle open: closing it would let a racing third launch believe it owns
-    // Settings. It is released when this (exiting) process ends.
     None
+}
+
+#[cfg(test)]
+#[test]
+fn settings_can_reopen_while_the_previous_process_is_still_alive() {
+    let name = format!(r"Local\OpenTaskbar.SettingsTest.{}", std::process::id());
+    let mut owner = acquire_instance(&name, || false);
+    assert!(owner.is_some());
+    assert!(acquire_instance(&name, || true).is_none());
+    let reopened = acquire_instance(&name, || {
+        drop(owner.take());
+        false
+    });
+    assert!(reopened.is_some());
+    assert!(acquire_instance(&name, || true).is_none());
+    drop(reopened);
+    assert!(acquire_instance(&name, || false).is_some());
 }
 
 fn work_area_from_monitor_info(
