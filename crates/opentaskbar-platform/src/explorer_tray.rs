@@ -17,6 +17,8 @@
 //!    classic hosts contribute their toolbar buttons.
 //! 3. Prefer the registered icon's rectangle for XAML activation. Fall back to
 //!    a unique match by tooltip, display name or executable stem.
+//!    If the registration points to the collapsed overflow, invoke its
+//!    chevron and find the icon again in the expanded tray.
 //! 4. The click is forwarded only when the button is on screen:
 //!    - XAML buttons get `IUIAutomationElement3::ShowContextMenu`, the same
 //!      route as the keyboard context-menu key. Synthesized `WM_RBUTTON*`
@@ -110,6 +112,12 @@ pub struct ExplorerTrayTarget<'a> {
     pub guid: Option<&'a str>,
 }
 
+impl ExplorerTrayTarget<'_> {
+    fn has_registration(&self) -> bool {
+        self.guid.is_some() || (self.hwnd != 0 && self.uid.is_some())
+    }
+}
+
 struct RegisteredTrayIcon {
     hwnd: usize,
     uid: Option<u32>,
@@ -152,6 +160,7 @@ enum TrayAction {
     ContextMenu,
     Primary,
     DoubleClick(POINT),
+    RevealOverflow,
 }
 
 fn begin_forward_dispatch(state: &AtomicU8) -> bool {
@@ -357,6 +366,7 @@ fn select_unique_match(ranks: &[Option<MatchRank>]) -> Option<usize> {
 /// Pure snapshot of one Explorer tray button read through UIA.
 struct TrayButton {
     notification_item: bool,
+    system_tray_control: bool,
     label: String,
     rect: RECT,
     offscreen: bool,
@@ -592,11 +602,12 @@ fn collect_buttons(
                 let Ok(rect) = element.CachedBoundingRectangle() else {
                     continue;
                 };
+                let id = element.CachedAutomationId().ok();
                 let button = TrayButton {
                     notification_item: host.kind == TrayHostKind::Xaml
-                        && element
-                            .CachedAutomationId()
-                            .is_ok_and(|id| id == "NotifyItemIcon"),
+                        && id.as_ref().is_some_and(|id| *id == "NotifyItemIcon"),
+                    system_tray_control: host.kind == TrayHostKind::Xaml
+                        && id.as_ref().is_some_and(|id| *id == "SystemTrayIcon"),
                     label: element
                         .CachedName()
                         .map(|name| name.to_string())
@@ -913,11 +924,52 @@ fn registered_button<'a>(
     rect: RECT,
 ) -> Option<usize> {
     let center = rect_center(rect)?;
-    let mut matches = buttons.enumerate().filter(|(_, button)| {
+    unique_button(buttons, |button| {
         button.notification_item && pt_in_rect(&button.rect, center.x, center.y)
-    });
-    let (index, _) = matches.next()?;
-    matches.next().is_none().then_some(index)
+    })
+}
+
+// Match the collapsed registration's full rectangle against Explorer's
+// system controls. Notification items and their localized labels are irrelevant.
+fn overflow_button<'a>(buttons: impl Iterator<Item = &'a TrayButton>, rect: RECT) -> Option<usize> {
+    rect_center(rect)?;
+    unique_button(buttons, |button| {
+        button.system_tray_control
+            && button.rect.left == rect.left
+            && button.rect.top == rect.top
+            && button.rect.right == rect.right
+            && button.rect.bottom == rect.bottom
+    })
+}
+
+fn unique_button<'a>(
+    buttons: impl Iterator<Item = &'a TrayButton>,
+    matches: impl Fn(&TrayButton) -> bool,
+) -> Option<usize> {
+    let mut hits = buttons.enumerate().filter(|(_, button)| matches(button));
+    let (index, _) = hits.next()?;
+    hits.next().is_none().then_some(index)
+}
+
+fn visible_overflow(pid: u32) -> Option<HWND> {
+    [XAML_OVERFLOW_CLASS, CLASSIC_OVERFLOW_CLASS]
+        .iter()
+        .find_map(|class| find_owned_window(std::ptr::null_mut(), class, pid, true))
+}
+
+fn invoke_button(element: &IUIAutomationElement) -> ExplorerTrayForward {
+    // SAFETY: the element and its pattern are owned by this COM apartment.
+    let invoked = unsafe {
+        element
+            .GetCurrentPattern(UIA_InvokePatternId)
+            .and_then(|pattern| pattern.cast::<IUIAutomationInvokePattern>())
+            .and_then(|pattern| pattern.Invoke())
+    };
+    if invoked.is_ok() {
+        ExplorerTrayForward::ClickPosted
+    } else {
+        ExplorerTrayForward::Unavailable
+    }
 }
 
 fn registered_overflow_point(
@@ -931,12 +983,8 @@ fn registered_overflow_point(
     // SAFETY: read-only hit test. The collapsed chevron, other windows and
     // offscreen buttons must never receive the forwarded mouse gesture.
     let root = unsafe { GetAncestor(WindowFromPoint(point), GA_ROOT) };
-    [XAML_OVERFLOW_CLASS, CLASSIC_OVERFLOW_CLASS]
-        .iter()
-        .any(|class| {
-            find_owned_window(std::ptr::null_mut(), class, explorer_pid, true)
-                .is_some_and(|hwnd| std::ptr::eq(hwnd, root))
-        })
+    visible_overflow(explorer_pid)
+        .is_some_and(|hwnd| std::ptr::eq(hwnd, root))
         .then_some(point)
 }
 
@@ -995,6 +1043,22 @@ fn find_and_forward(
         return ExplorerTrayForward::Unavailable;
     };
     let candidates = || buttons.iter().map(|(_, button)| button);
+    if matches!(action, TrayAction::RevealOverflow) {
+        let Some((element, _)) = registration
+            .rect(target_pid)
+            .and_then(|rect| overflow_button(candidates(), rect))
+            .and_then(|index| buttons.get(index))
+        else {
+            return ExplorerTrayForward::NotFound;
+        };
+        if !is_current() || !begin_forward_dispatch(dispatch_state) {
+            return ExplorerTrayForward::Unavailable;
+        }
+        if visible_overflow(tray.pid).is_some() {
+            return ExplorerTrayForward::ClickPosted;
+        }
+        return invoke_button(element);
+    }
     let registered = registration
         .rect(target_pid)
         .and_then(|rect| registered_button(candidates(), rect));
@@ -1044,20 +1108,7 @@ fn find_and_forward(
     }
     let primary = matches!(action, TrayAction::Primary);
     match button.kind {
-        TrayHostKind::Xaml if primary => {
-            // SAFETY: The matched button and pattern are owned by this COM apartment.
-            let invoked = unsafe {
-                element
-                    .GetCurrentPattern(UIA_InvokePatternId)
-                    .and_then(|pattern| pattern.cast::<IUIAutomationInvokePattern>())
-                    .and_then(|pattern| pattern.Invoke())
-            };
-            if invoked.is_ok() {
-                ExplorerTrayForward::ClickPosted
-            } else {
-                ExplorerTrayForward::Unavailable
-            }
-        }
+        TrayHostKind::Xaml if primary => invoke_button(element),
         TrayHostKind::Xaml => request_context_menu(element),
         TrayHostKind::Classic => {
             let Some(center) = classic_center else {
@@ -1111,33 +1162,39 @@ fn forward_with_overflow_retry(
     let current = Arc::new(is_current);
     let check = Arc::clone(&current);
     let outcome = forward_explorer_tray(target, action, move || check());
-    // A target without any matchable identity can never appear in the
-    // overflow either; opening it would be a pointless side effect.
-    if MatchKeys::new(target).is_empty() {
+    let registered = target.has_registration();
+    if !registered && MatchKeys::new(target).is_empty() {
         return outcome;
     }
     let retryable = outcome == ExplorerTrayForward::NotFound
         || (matches!(action, TrayAction::DoubleClick(_))
             && outcome == ExplorerTrayForward::Unavailable);
-    if !retryable || !current() || !pointer_still_at(source) {
+    let gesture_current = move || matches!(action, TrayAction::Primary) || pointer_still_at(source);
+    if !retryable || !current() || !gesture_current() {
         return outcome;
     }
     let Some((_, pid)) = find_explorer_taskbar() else {
         return ExplorerTrayForward::Unavailable;
     };
-    let visible_overflow = || {
-        [XAML_OVERFLOW_CLASS, CLASSIC_OVERFLOW_CLASS]
-            .iter()
-            .any(|class| find_owned_window(std::ptr::null_mut(), class, pid, true).is_some())
-    };
-    if !visible_overflow() {
-        opentaskbar_shell::taskbar::open_tray_overflow();
+    if visible_overflow(pid).is_none() {
+        let check = Arc::clone(&current);
+        // UIA can open the overflow even when the hidden Explorer taskbar
+        // cannot take keyboard focus. Only the shortcut needs a stationary
+        // cursor for primary activation.
+        let revealed = registered
+            && forward_explorer_tray(target, TrayAction::RevealOverflow, move || {
+                check() && gesture_current()
+            })
+            .is_forwarded();
+        if !revealed && visible_overflow(pid).is_none() {
+            if !current() || !pointer_still_at(source) {
+                return ExplorerTrayForward::Unavailable;
+            }
+            opentaskbar_shell::taskbar::open_tray_overflow();
+        }
         let start = Instant::now();
-        while !visible_overflow() {
-            if start.elapsed() >= Duration::from_millis(700)
-                || !current()
-                || !pointer_still_at(source)
-            {
+        while visible_overflow(pid).is_none() {
+            if start.elapsed() >= Duration::from_millis(700) || !current() || !gesture_current() {
                 return ExplorerTrayForward::Unavailable;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -1152,7 +1209,7 @@ fn forward_explorer_tray(
     is_current: impl Fn() -> bool + Send + 'static,
 ) -> ExplorerTrayForward {
     let keys = MatchKeys::new(target);
-    if keys.is_empty() && target.guid.is_none() && (target.hwnd == 0 || target.uid.is_none()) {
+    if keys.is_empty() && !target.has_registration() {
         return ExplorerTrayForward::NotFound;
     }
     let Some(tray) = discover_explorer_tray() else {

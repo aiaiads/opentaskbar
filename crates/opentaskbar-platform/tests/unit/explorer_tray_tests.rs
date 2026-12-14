@@ -28,6 +28,7 @@ fn rect(left: i32, top: i32, right: i32, bottom: i32) -> RECT {
 fn button(label: &str, rect: RECT, offscreen: bool) -> TrayButton {
     TrayButton {
         notification_item: true,
+        system_tray_control: false,
         label: label.to_owned(),
         rect,
         offscreen,
@@ -140,6 +141,7 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
     ));
     let xaml_hidden = TrayButton {
         notification_item: true,
+        system_tray_control: false,
         label: "Steam".to_owned(),
         rect: rect(0, 0, 0, 0),
         offscreen: true,
@@ -147,6 +149,7 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
     };
     let classic_dup = TrayButton {
         notification_item: false,
+        system_tray_control: false,
         label: "Steam".to_owned(),
         rect: rect(1700, 1040, 1732, 1080),
         offscreen: false,
@@ -169,6 +172,7 @@ fn preferred_button_picks_xaml_even_when_classic_toolbar_duplicates_the_label() 
 fn registered_icons_match_localized_and_changing_labels_but_never_the_chevron() {
     let chevron = TrayButton {
         notification_item: false,
+        system_tray_control: true,
         ..button("Show hidden icons", rect(0, 0, 48, 64), false)
     };
     let chat = button(" 微信", rect(48, 0, 104, 64), true);
@@ -188,6 +192,35 @@ fn registered_icons_match_localized_and_changing_labels_but_never_the_chevron() 
         registered_button(buttons.into_iter(), rect(48, 0, 48, 0)),
         None
     );
+}
+
+#[test]
+fn collapsed_registration_reveals_overflow_and_expanded_registration_picks_its_icon() {
+    let chevron = TrayButton {
+        notification_item: false,
+        system_tray_control: true,
+        ..button("顯示隱藏的圖示", rect(0, 100, 48, 148), false)
+    };
+    let empty = button("Disconnected", rect(0, 0, 0, 0), true);
+    let collapsed = [&chevron, &empty];
+    assert_eq!(registered_button(collapsed.into_iter(), chevron.rect), None);
+    assert_eq!(
+        overflow_button(collapsed.into_iter(), chevron.rect),
+        Some(0)
+    );
+    assert_eq!(
+        overflow_button(collapsed.into_iter(), rect(0, 100, 48, 147)),
+        None
+    );
+    assert_eq!(
+        overflow_button([&chevron, &chevron].into_iter(), chevron.rect),
+        None
+    );
+
+    let icon = button("Disconnected", rect(0, 50, 48, 98), false);
+    let expanded = [&chevron, &icon];
+    assert_eq!(overflow_button(expanded.into_iter(), icon.rect), None);
+    assert_eq!(registered_button(expanded.into_iter(), icon.rect), Some(1));
 }
 
 #[test]
