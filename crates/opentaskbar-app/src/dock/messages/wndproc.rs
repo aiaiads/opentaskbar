@@ -1998,9 +1998,9 @@ impl DockState {
                 pins::launch_with_args("shutdown.exe".to_owned(), "/s /t 0".to_owned());
             }
             ContextAction::ScheduleShutdown => {
-                self.widget_runtime.shutdown_timer.open_section();
-                self.request_flyout_anchor(FlyoutKind::ControlCenter);
-                opentaskbar_shell::taskbar::open_control_center();
+                // Windows' own Remote Shutdown Dialog, opened without
+                // `shutdown.exe`'s console window showing next to it.
+                widgets::shutdown_timer::open_shutdown_dialog();
             }
             ContextAction::SleepComputer => {
                 if let Err(error) = std::thread::Builder::new()

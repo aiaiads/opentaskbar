@@ -125,6 +125,10 @@ impl Layout {
         let h = h.max(240.0);
         let dpi = dpi.max(0.5).min(h / 360.0).min(w / 480.0).max(0.5);
 
+        // Match the active monitor's aspect ratio (e.g. 16:9 -> 0.5625, 16:10 -> 0.625)
+        // so full-screen/maximized windows fill the card 1:1 without zoom or letterboxing.
+        let aspect = (h / w).clamp(0.5, 0.75);
+
         let (width, height, center, grid_cols, grid_rows, grid_gap_x, grid_gap_y) = match style {
             AltTabStyle::OverviewGrid => {
                 let visible = count.clamp(1, MAX_GRID_VISIBLE);
@@ -143,18 +147,18 @@ impl Layout {
                     .clamp(120.0 * dpi, 420.0 * dpi);
                 let cell_h = ((max_h - gap_y * (rows.saturating_sub(1)) as f32) / rows as f32)
                     .clamp(78.0 * dpi, 270.0 * dpi);
-                let cw = cell_w.min(cell_h / 0.625).round().max(96.0);
-                let ch = (cw * 0.625).round().max(64.0);
+                let cw = cell_w.min(cell_h / aspect).round().max(96.0);
+                let ch = (cw * aspect).round().max(64.0);
                 (cw, ch, (w * 0.5, h * 0.46), cols, rows, gap_x, gap_y)
             }
             AltTabStyle::ReflectiveDeck => {
                 let cw = (w * 0.39).min(h * 0.74).round().max(160.0);
-                let ch = (cw * 0.625).round().max(100.0);
+                let ch = (cw * aspect).round().max(100.0);
                 (cw, ch, (w * 0.5, h * 0.39), 1, 1, 0.0, 0.0)
             }
             _ => {
                 let cw = (w * 0.42).min(h * 0.82).round().max(160.0);
-                let ch = (cw * 0.625).round().max(100.0);
+                let ch = (cw * aspect).round().max(100.0);
                 (cw, ch, (w * 0.5, h * 0.44), 1, 1, 0.0, 0.0)
             }
         };
@@ -182,6 +186,15 @@ impl Layout {
 
     pub fn shows_bottom_strip(self) -> bool {
         self.style == AltTabStyle::CoverFlow
+    }
+
+    /// Card-local `(x, y, side, side)` bounds for the top-right close (`×`) button.
+    pub fn close_button_rect(self) -> (f32, f32, f32, f32) {
+        let side = (26.0 * self.dpi).round().clamp(20.0, 32.0);
+        let pad = (8.0 * self.dpi).round();
+        let x = (self.width - side - pad).max(2.0);
+        let y = pad.min((self.height - side).max(2.0));
+        (x, y, side, side)
     }
 
     pub fn icon_at(self, count: usize, x: f32, y: f32) -> Option<usize> {
@@ -537,13 +550,31 @@ impl Pose {
 
     /// Exact 2D projected-quad point-in-polygon hit-testing.
     pub fn contains(self, layout: Layout, x: f32, y: f32) -> bool {
+        self.contains_local_rect(layout, 0.0, 0.0, layout.width, layout.height, x, y)
+    }
+
+    /// Exact 2D projected-quad hit-testing for the card's top-right close button.
+    pub fn contains_close_button(self, layout: Layout, x: f32, y: f32) -> bool {
+        let (bx, by, bw, bh) = layout.close_button_rect();
+        self.contains_local_rect(layout, bx, by, bx + bw, by + bh, x, y)
+    }
+
+    fn contains_local_rect(
+        self,
+        layout: Layout,
+        u0: f32,
+        v0: f32,
+        u1: f32,
+        v1: f32,
+        x: f32,
+        y: f32,
+    ) -> bool {
         let m = self.matrix(layout);
-        let (w, h) = (layout.width, layout.height);
         let (Some(p0), Some(p1), Some(p2), Some(p3)) = (
-            project_with_matrix(m, 0.0, 0.0),
-            project_with_matrix(m, w, 0.0),
-            project_with_matrix(m, w, h),
-            project_with_matrix(m, 0.0, h),
+            project_with_matrix(m, u0, v0),
+            project_with_matrix(m, u1, v0),
+            project_with_matrix(m, u1, v1),
+            project_with_matrix(m, u0, v1),
         ) else {
             return false;
         };

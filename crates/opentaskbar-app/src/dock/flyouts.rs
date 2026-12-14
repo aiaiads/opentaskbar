@@ -1786,15 +1786,16 @@ impl DockState {
             .unwrap_or_else(|| self.window_rect_for_layout());
         let (pill_left, pill_top, pill_w, _) = self.live_pill_geometry();
         let profile = self.size_profile();
+        // `ComputePreviewClearance`: keep the thumbnail clear of the hovered
+        // icon as magnified *right now*, including the 1 DIP lift. Reserving
+        // the peak possible growth instead anchored the popup far above the
+        // dock whenever the icon had barely begun to magnify.
         let effective_max =
             if fisheye_enabled(&self.settings) && !magnification_expands_dock(&self.settings) {
-                profile_max_scale_with_animations(&self.settings, &self.icon_animations)
-                    .min(self.session_max_scale)
+                slot.scale.max(1.0)
             } else {
                 1.0
             };
-        // `ComputePreviewClearance`: keep the thumbnail clear of the tallest
-        // possible magnified icon, including the 1 DIP lift.
         let clearance = compute_preview_clearance(profile.icon, effective_max);
         // Resting center on the main axis: with fixed-point anchoring the
         // hovered icon stays at its rest position, so the preview stays
@@ -1845,11 +1846,10 @@ impl DockState {
             // DWM Aero Peek is user-controlled: HKCU\...\DWM\EnableAeroPeek = 0
             // means no live preview even though the thumbnails still render.
             // Resolved once per show; card hovers reuse it for peek activation.
+            // Peek only starts once the pointer actually reaches a preview
+            // card, never on the icon hover that opened the popup.
             let aero_peek = preview::aero_peek_enabled();
             preview.set_live_preview_enabled(aero_peek);
-            if aero_peek && let Some(first) = items.first() {
-                preview.activate_peek(first);
-            }
             unsafe {
                 SetTimer(
                     self.hwnd as HWND,

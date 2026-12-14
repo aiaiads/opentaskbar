@@ -29,6 +29,11 @@ use super::layout::{Layout, Pose};
 
 const REFLECTION_SCALE_Y: f32 = 0.56;
 const CARD_FILL: (u8, u8, u8) = (29, 35, 48);
+const MAX_CONCURRENT_SNAPSHOTS: usize = 3;
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Slight supersampling keeps OverviewGrid's 1.055x active scale and 3D
+/// perspective near-edges crisp without excessive VRAM usage.
+const PREVIEW_SUPERSAMPLE: f32 = 1.25;
 
 fn child(
     engine: &DcompEngine,
@@ -57,6 +62,9 @@ fn place_icon(node: &VisualNode, x: f32, y: f32, side: f32) {
 
 fn icon(engine: &DcompEngine, window: &RunningWindow) -> Result<IDCompositionSurface> {
     let px = icon_cache::ICON_PX;
+    if window.hwnd == 0 {
+        return draw_desktop_icon_surface(engine, px);
+    }
     let cached = icon_cache::lookup_memory_cached(&window.exe_path, px)
         .map(|(width, height, pixels)| RawIcon {
             width,
@@ -69,6 +77,123 @@ fn icon(engine: &DcompEngine, window: &RunningWindow) -> Result<IDCompositionSur
     } else {
         engine.create_fallback_tile_surface(&window.title.chars().take(1).collect::<String>(), px)
     }
+}
+
+fn draw_desktop_icon_surface(engine: &DcompEngine, px: u32) -> Result<IDCompositionSurface> {
+    engine.draw_surface(px.max(16), px.max(16), |dc, w, h| {
+        // SAFETY: brushes live strictly within this D2D draw callback.
+        unsafe {
+            let bg =
+                dc.CreateSolidColorBrush(std::ptr::from_ref(&color_rgba(44, 62, 92, 0.92)), None)?;
+            let screen = dc
+                .CreateSolidColorBrush(std::ptr::from_ref(&color_rgba(92, 148, 224, 0.92)), None)?;
+            let rim = dc.CreateSolidColorBrush(
+                std::ptr::from_ref(&color_rgba(240, 246, 255, 0.92)),
+                None,
+            )?;
+            let pad_x = w * 0.14;
+            let pad_y = h * 0.18;
+            let mon_w = w - pad_x * 2.0;
+            let mon_h = h * 0.50;
+            let outer = rrect(pad_x, pad_y, pad_x + mon_w, pad_y + mon_h, w * 0.08);
+            dc.FillRoundedRectangle(&raw const outer, &bg);
+            let inner = rrect(
+                pad_x + w * 0.05,
+                pad_y + h * 0.05,
+                pad_x + mon_w - w * 0.05,
+                pad_y + mon_h - h * 0.05,
+                w * 0.04,
+            );
+            dc.FillRoundedRectangle(&raw const inner, &screen);
+            dc.DrawRoundedRectangle(&raw const outer, &rim, (w * 0.035).max(1.5), None);
+            // Monitor stand
+            let stand_top = pad_y + mon_h;
+            let stand_bot = pad_y + mon_h + h * 0.12;
+            dc.DrawLine(
+                Vector2 {
+                    X: w * 0.5,
+                    Y: stand_top,
+                },
+                Vector2 {
+                    X: w * 0.5,
+                    Y: stand_bot,
+                },
+                &rim,
+                (w * 0.045).max(2.0),
+                None,
+            );
+            dc.DrawLine(
+                Vector2 {
+                    X: w * 0.34,
+                    Y: stand_bot,
+                },
+                Vector2 {
+                    X: w * 0.66,
+                    Y: stand_bot,
+                },
+                &rim,
+                (w * 0.045).max(2.0),
+                None,
+            );
+        }
+        Ok(())
+    })
+}
+
+fn draw_close_button_surface(engine: &DcompEngine, side: f32) -> Result<IDCompositionSurface> {
+    let s = side.ceil().max(16.0);
+    let half = s * 0.5;
+    engine.draw_surface(s as u32, s as u32, |dc, _, _| {
+        // SAFETY: brushes live strictly within this D2D draw callback.
+        unsafe {
+            let bg =
+                dc.CreateSolidColorBrush(std::ptr::from_ref(&color_rgba(18, 22, 32, 0.84)), None)?;
+            let rim = dc.CreateSolidColorBrush(
+                std::ptr::from_ref(&color_rgba(255, 255, 255, 0.28)),
+                None,
+            )?;
+            let glyph = dc.CreateSolidColorBrush(
+                std::ptr::from_ref(&color_rgba(245, 248, 255, 0.96)),
+                None,
+            )?;
+            let circle = D2D1_ELLIPSE {
+                point: Vector2 { X: half, Y: half },
+                radiusX: half - 1.0,
+                radiusY: half - 1.0,
+            };
+            dc.FillEllipse(&raw const circle, &bg);
+            dc.DrawEllipse(&raw const circle, &rim, 1.0, None);
+            let arm = s * 0.22;
+            let stroke = (s * 0.075).max(1.5);
+            dc.DrawLine(
+                Vector2 {
+                    X: half - arm,
+                    Y: half - arm,
+                },
+                Vector2 {
+                    X: half + arm,
+                    Y: half + arm,
+                },
+                &glyph,
+                stroke,
+                None,
+            );
+            dc.DrawLine(
+                Vector2 {
+                    X: half + arm,
+                    Y: half - arm,
+                },
+                Vector2 {
+                    X: half - arm,
+                    Y: half + arm,
+                },
+                &glyph,
+                stroke,
+                None,
+            );
+        }
+        Ok(())
+    })
 }
 
 fn app_display_name(window: &RunningWindow) -> String {
@@ -422,17 +547,26 @@ struct Card {
     image: VisualNode,
     surface: Option<IDCompositionSurface>,
     border: VisualNode,
+    close_btn: Option<VisualNode>,
     reflection: Option<ReflectionNode>,
     sampled: bool,
 }
 
+/// Dimensions of a supersampled card preview surface in physical pixels.
+fn preview_surface_dims(l: Layout) -> (f32, f32) {
+    let w = (l.width * PREVIEW_SUPERSAMPLE).round().clamp(2.0, 1920.0);
+    let h = (l.height * PREVIEW_SUPERSAMPLE).round().clamp(2.0, 1200.0);
+    (w, h)
+}
+
 /// A card-sized composition surface for a window preview.
 fn preview_surface(engine: &DcompEngine, l: Layout) -> Result<IDCompositionSurface> {
+    let (w, h) = preview_surface_dims(l);
     // SAFETY: dimensions are positive physical pixels bounded by the monitor.
     unsafe {
         engine.dcomp_device.CreateSurface(
-            l.width.max(2.0) as u32,
-            l.height.max(2.0) as u32,
+            w as u32,
+            h as u32,
             DXGI_FORMAT_B8G8R8A8_UNORM,
             DXGI_ALPHA_MODE_PREMULTIPLIED,
         )
@@ -440,7 +574,8 @@ fn preview_surface(engine: &DcompEngine, l: Layout) -> Result<IDCompositionSurfa
 }
 
 impl Card {
-    fn preview(&mut self, engine: &DcompEngine, capture: &Capture, l: Layout) -> Result<bool> {
+    fn preview(&mut self, engine: &DcompEngine, capture: &mut Capture, l: Layout) -> Result<bool> {
+        let (sw, sh) = preview_surface_dims(l);
         if self.surface.is_none() {
             self.surface = Some(preview_surface(engine, l)?);
         }
@@ -453,17 +588,48 @@ impl Card {
             return Ok(false);
         };
         let mirror = self.reflection.as_ref().and_then(|r| r.surface.as_ref());
-        let Some(valid) = capture.update(engine, surface, mirror, l)? else {
+        let Some(valid) = capture.update(engine, surface, mirror, sw, sh)? else {
             return Ok(false);
         };
-        self.image.try_set_content(valid.then_some(surface))?;
-        self.icon.set_opacity(if valid { 0.0 } else { 1.0 });
+        if !valid {
+            // An initial blank frame may arrive before the window paints; keep waiting
+            // until a real frame arrives or the caller's timeout expires.
+            return Ok(false);
+        }
+        self.image.try_set_content(Some(surface))?;
+        self.icon.set_opacity(0.0);
         if let Some(refl) = &self.reflection {
-            refl.image.try_set_content(mirror.filter(|_| valid))?;
-            refl.icon.set_opacity(if valid { 0.0 } else { 1.0 });
+            refl.image.try_set_content(mirror)?;
+            refl.icon.set_opacity(0.0);
         }
         self.sampled = true;
         Ok(true)
+    }
+
+    fn paint_desktop(&mut self, engine: &DcompEngine, l: Layout) -> Result<()> {
+        let (sw, sh) = preview_surface_dims(l);
+        if self.surface.is_none() {
+            self.surface = Some(preview_surface(engine, l)?);
+        }
+        if let Some(refl) = &mut self.reflection
+            && refl.surface.is_none()
+        {
+            refl.surface = Some(preview_surface(engine, l)?);
+        }
+        let Some(surface) = self.surface.as_ref() else {
+            return Ok(());
+        };
+        let mirror = self.reflection.as_ref().and_then(|r| r.surface.as_ref());
+        if capture::paint_desktop(surface, mirror, sw, sh)? {
+            self.image.try_set_content(Some(surface))?;
+            self.icon.set_opacity(0.0);
+            if let Some(refl) = &self.reflection {
+                refl.image.try_set_content(mirror)?;
+                refl.icon.set_opacity(0.0);
+            }
+        }
+        self.sampled = true;
+        Ok(())
     }
 
     fn fallback(&mut self) -> Result<()> {
@@ -505,8 +671,11 @@ pub(super) struct Scene {
     group: VisualNode,
     base: Option<IDCompositionSurface>,
     outline: Option<IDCompositionSurface>,
+    close_btn_surface: Option<IDCompositionSurface>,
     reflection_base: Option<IDCompositionSurface>,
     icons: Vec<IDCompositionSurface>,
+    titles: Vec<String>,
+    closable: Vec<bool>,
     title_pill: VisualNode,
     title: VisualNode,
     title_icon: VisualNode,
@@ -518,13 +687,13 @@ pub(super) struct Scene {
     pub layout: Layout,
     accent: (u8, u8, u8),
     stream: Option<Capture>,
-    snapshot: Option<(usize, Capture, Instant)>,
+    snapshots: Vec<(usize, Capture, Instant)>,
 }
 
 impl Drop for Scene {
     fn drop(&mut self) {
         self.stream = None;
-        self.snapshot = None;
+        self.snapshots.clear();
         self.engine.detach_target();
     }
 }
@@ -566,6 +735,12 @@ impl Scene {
         } else {
             (None, None)
         };
+        let close_btn_surface = if style.uses_live_capture() {
+            let (_, _, side, _) = l.close_button_rect();
+            Some(draw_close_button_surface(&engine, side)?)
+        } else {
+            None
+        };
         let reflection_base = if style == AltTabStyle::ReflectiveDeck {
             Some(draw_reflection_base(
                 &engine,
@@ -578,8 +753,12 @@ impl Scene {
         };
 
         let mut icons = Vec::with_capacity(windows.len());
+        let mut titles = Vec::with_capacity(windows.len());
+        let mut closable = Vec::with_capacity(windows.len());
         for window in windows {
             icons.push(icon(&engine, window)?);
+            titles.push(window.title.clone());
+            closable.push(window.hwnd != 0);
         }
 
         let mut highlight: Option<VisualNode> = None;
@@ -731,8 +910,11 @@ impl Scene {
             group,
             base,
             outline,
+            close_btn_surface,
             reflection_base,
             icons,
+            titles,
+            closable,
             title_pill,
             title,
             title_icon,
@@ -744,8 +926,52 @@ impl Scene {
             layout: l,
             accent,
             stream: None,
-            snapshot: None,
+            snapshots: Vec::new(),
         })
+    }
+
+    pub fn set_root_opacity(&self, opacity: f32) -> Result<()> {
+        let clamped = opacity.clamp(0.0, 1.0);
+        // SAFETY: group and root visuals belong to this engine.
+        unsafe {
+            self.group.set_opacity(clamped);
+            self.title_pill.set_opacity(clamped);
+            self.title.set_opacity(clamped);
+            self.title_icon.set_opacity(clamped);
+            if let Some(h) = &self.highlight {
+                h.set_opacity(clamped);
+            }
+            if let Some(bar) = &self.reflective_bar {
+                bar.thumb.set_opacity(clamped);
+            }
+            if let Some(st) = &self.radial_state {
+                st.ring.set_opacity(clamped);
+                st.wedge.set_opacity(clamped);
+                st.hub_icon.set_opacity(clamped);
+                st.hub_app.set_opacity(clamped);
+                st.hub_title.set_opacity(clamped);
+                for node in &st.icons {
+                    node.set_opacity(clamped);
+                }
+            }
+            self.engine.dcomp_device.Commit()
+        }
+    }
+
+    pub fn hit_close(&self, selected: usize, x: f32, y: f32) -> Option<usize> {
+        let l = self.layout;
+        if !l.style.uses_live_capture() {
+            return None;
+        }
+        self.stack
+            .iter()
+            .rev()
+            .find(|&&(idx, pose)| {
+                self.closable.get(idx).copied().unwrap_or(false)
+                    && (l.style == AltTabStyle::OverviewGrid || idx == selected)
+                    && pose.contains_close_button(l, x, y)
+            })
+            .map(|p| p.0)
     }
 
     pub fn hit(&self, count: usize, selected: usize, x: f32, y: f32) -> Option<usize> {
@@ -764,9 +990,17 @@ impl Scene {
     }
 
     pub fn focus(&mut self, i: usize, window: &RunningWindow) -> Result<()> {
-        self.stream = None;
-        self.snapshot = None;
-        if let Some(card) = self.cards.get_mut(&i) {
+        // Promote an in-progress snapshot for the newly focused card instead of
+        // cancelling it, and keep other side-card snapshots running across Tab presses.
+        self.stream = self
+            .snapshots
+            .iter()
+            .position(|(idx, _, _)| *idx == i)
+            .map(|pos| self.snapshots.swap_remove(pos).1);
+        if self.stream.is_none()
+            && let Some(card) = self.cards.get_mut(&i)
+            && card.surface.is_none()
+        {
             card.sampled = false;
         }
         let l = self.layout;
@@ -808,9 +1042,11 @@ impl Scene {
         };
 
         let height = 34.0 * l.dpi;
+        let total = self.icons.len().max(1);
+        let caption_text = format!("{}  ·  {} / {}", window.title, i + 1, total);
         let (caption, width) = draw_text_surface(
             &self.engine,
-            &window.title,
+            &caption_text,
             design::fonts::scaled_size(17.5) * l.dpi,
             true,
             max_w,
@@ -897,9 +1133,15 @@ impl Scene {
         );
 
         let title_h = (22.0 * l.dpi).round();
+        let hub_subtitle = format!(
+            "{}  ·  {} / {}",
+            window.title,
+            i + 1,
+            self.icons.len().max(1)
+        );
         let (title_surf, _) = draw_text_surface(
             &self.engine,
-            &window.title,
+            &hub_subtitle,
             design::fonts::scaled_size(11.5) * l.dpi,
             false,
             max_text_w,
@@ -939,19 +1181,76 @@ impl Scene {
             (l.height * 0.34).min(112.0 * l.dpi),
         );
         let image = child(engine, &root.visual, None)?;
+        let (sw, sh) = preview_surface_dims(l);
+        image.set_transform(l.width / sw, l.height / sh, 0.0, 0.0);
+        // DirectComposition applies `SetClip` in the visual's pre-transform (surface)
+        // coordinate space, so scale the clip rect and corner radii to match `(sw, sh)`.
         let clip = engine.create_rect_clip()?;
+        let scale_x = sw / l.width.max(1.0);
+        let scale_y = sh / l.height.max(1.0);
         let radius = 14.0 * l.dpi;
         DcompEngine::update_rounded_clip_rect(
             &clip,
-            1.0,
-            1.0,
-            (l.width - 1.0).max(2.0),
-            (l.height - 1.0).max(2.0),
-            radius,
-            radius,
+            scale_x,
+            scale_y,
+            (sw - scale_x).max(2.0),
+            (sh - scale_y).max(2.0),
+            radius * scale_x,
+            radius * scale_y,
         );
         image.set_clip(&clip);
+        // In OverviewGrid, show a subtle bottom caption bar (icon + title) on every
+        // card so users can scan open windows at a glance.
+        if l.style == AltTabStyle::OverviewGrid {
+            let bar_h = (28.0 * l.dpi).round().min(l.height * 0.32);
+            let bar_y = (l.height - bar_h).round();
+            let bar_bg = panel_colored(
+                engine,
+                l.width - 2.0,
+                bar_h,
+                radius * 0.5,
+                (16, 20, 30),
+                0.82,
+                (255, 255, 255),
+                0.0,
+            )?;
+            let bar_node = child(engine, &root.visual, Some(&bar_bg))?;
+            bar_node.set_transform(1.0, 1.0, 1.0, bar_y);
+            let mini_icon_side = (16.0 * l.dpi).round().clamp(12.0, bar_h - 6.0);
+            let mini_icon = child(engine, &root.visual, Some(&self.icons[i]))?;
+            place_icon(
+                &mini_icon,
+                10.0 * l.dpi + mini_icon_side * 0.5,
+                bar_y + bar_h * 0.5,
+                mini_icon_side,
+            );
+            let text_left = 16.0 * l.dpi + mini_icon_side;
+            let text_w = (l.width - text_left - 10.0 * l.dpi).max(24.0);
+            let (label_surf, _) = draw_text_surface(
+                engine,
+                &self.titles[i],
+                design::fonts::scaled_size(11.5) * l.dpi,
+                false,
+                text_w,
+                bar_h - 4.0 * l.dpi,
+                (235, 240, 248),
+                0.95,
+                false,
+            )?;
+            let label_node = child(engine, &root.visual, Some(&label_surf))?;
+            label_node.set_transform(1.0, 1.0, text_left.round(), (bar_y + 4.0 * l.dpi).round());
+        }
         let border = child(engine, &root.visual, self.outline.as_ref())?;
+        let close_btn = if self.closable.get(i).copied().unwrap_or(false)
+            && let Some(surf) = &self.close_btn_surface
+        {
+            let node = child(engine, &root.visual, Some(surf))?;
+            let (bx, by, _, _) = l.close_button_rect();
+            node.set_transform(1.0, 1.0, bx, by);
+            Some(node)
+        } else {
+            None
+        };
 
         // Real vertically flipped reflection child visual created ONLY for ReflectiveDeck.
         let reflection = if l.style == AltTabStyle::ReflectiveDeck {
@@ -976,6 +1275,7 @@ impl Scene {
                 (l.height * 0.34).min(112.0 * l.dpi),
             );
             let refl_image = child(engine, &refl_root.visual, None)?;
+            refl_image.set_transform(l.width / sw, l.height / sh, 0.0, 0.0);
             refl_image.set_clip(&clip);
             Some(ReflectionNode {
                 root: refl_root,
@@ -994,6 +1294,7 @@ impl Scene {
             image,
             surface: None,
             border,
+            close_btn,
             reflection,
             sampled: false,
         })
@@ -1042,6 +1343,16 @@ impl Scene {
             card.root.set_opacity(pose.alpha);
             card.border
                 .set_opacity(if index == selected { 1.0 } else { 0.0 });
+            if let Some(btn) = &card.close_btn {
+                let btn_alpha = if index == selected {
+                    1.0
+                } else if self.layout.style == AltTabStyle::OverviewGrid {
+                    0.78
+                } else {
+                    0.0
+                };
+                btn.set_opacity(btn_alpha);
+            }
             if let Some(refl) = &card.reflection {
                 refl.root.set_opacity(pose.reflection_alpha);
             }
@@ -1138,7 +1449,12 @@ impl Scene {
         Ok(())
     }
 
-    pub fn refresh(&mut self, windows: &[RunningWindow], selected: usize) -> Result<()> {
+    pub fn refresh(
+        &mut self,
+        windows: &[RunningWindow],
+        selected: usize,
+        animating: bool,
+    ) -> Result<()> {
         if !self.layout.style.uses_live_capture() {
             return Ok(());
         }
@@ -1146,45 +1462,93 @@ impl Scene {
             return Ok(());
         };
         let window = &windows[selected];
-        if !capture::available(window) {
+        if window.hwnd == 0 {
+            if let Some(stream) = &mut self.stream {
+                if card.preview(&self.engine, stream, self.layout).is_err() {
+                    self.stream = None;
+                    let _ = card.paint_desktop(&self.engine, self.layout);
+                }
+            } else if !animating {
+                if let Some(wp_hwnd) = capture::find_live_wallpaper_hwnd()
+                    && let Ok(stream) = Capture::start_hwnd(wp_hwnd)
+                {
+                    self.stream = Some(stream);
+                } else if !card.sampled {
+                    card.paint_desktop(&self.engine, self.layout)?;
+                }
+            }
+        } else if !capture::available(window) {
             self.stream = None;
             card.fallback()?;
-        } else if let Some(stream) = &self.stream {
+        } else if let Some(stream) = &mut self.stream {
             if card.preview(&self.engine, stream, self.layout).is_err() {
                 self.stream = None;
                 card.fallback()?;
             }
-        } else if !card.sampled {
+        } else if !animating {
             self.stream = Capture::start(window).ok();
-            card.sampled = self.stream.is_none();
+            if self.stream.is_none() && card.surface.is_none() {
+                card.sampled = true;
+            }
         }
-        // Keep one live stream. Side cards get one snapshot at a time, nearest first.
-        if let Some((i, stream, started)) = self.snapshot.take() {
-            if let Some(card) = self.cards.get_mut(&i) {
-                if !capture::available(&windows[i])
-                    || started.elapsed() > Duration::from_millis(350)
-                {
-                    card.fallback()?;
+
+        // Pump all in-progress side-card snapshots (bounded to MAX_CONCURRENT_SNAPSHOTS).
+        let mut remaining = Vec::with_capacity(self.snapshots.len());
+        for (i, mut stream, started) in self.snapshots.drain(..) {
+            let Some(card) = self.cards.get_mut(&i) else {
+                continue;
+            };
+            let is_desktop = windows[i].hwnd == 0;
+            if (!is_desktop && !capture::available(&windows[i]))
+                || started.elapsed() > SNAPSHOT_TIMEOUT
+            {
+                if is_desktop {
+                    let _ = card.paint_desktop(&self.engine, self.layout);
                 } else {
-                    match card.preview(&self.engine, &stream, self.layout) {
-                        Ok(false) => self.snapshot = Some((i, stream, started)),
-                        Ok(true) => {}
-                        Err(_) => card.fallback()?,
+                    card.fallback()?;
+                }
+            } else {
+                match card.preview(&self.engine, &mut stream, self.layout) {
+                    Ok(false) => remaining.push((i, stream, started)),
+                    Ok(true) => {}
+                    Err(_) => {
+                        if is_desktop {
+                            let _ = card.paint_desktop(&self.engine, self.layout);
+                        } else {
+                            card.fallback()?;
+                        }
                     }
                 }
             }
-        } else if let Some(&(i, _)) = self
-            .stack
-            .iter()
-            .rev()
-            .find(|(i, _)| *i != selected && !self.cards[i].sampled)
-        {
-            if capture::available(&windows[i])
-                && let Ok(stream) = Capture::start(&windows[i])
-            {
-                self.snapshot = Some((i, stream, Instant::now()));
-            } else if let Some(card) = self.cards.get_mut(&i) {
-                card.fallback()?;
+        }
+        self.snapshots = remaining;
+
+        // Start new side-card snapshots only when the spring has settled so WGC
+        // session creation never stutters mid-transition.
+        if !animating {
+            while self.snapshots.len() < MAX_CONCURRENT_SNAPSHOTS {
+                let next = self.stack.iter().rev().find_map(|&(i, _)| {
+                    (i != selected
+                        && !self.cards[&i].sampled
+                        && !self.snapshots.iter().any(|(idx, _, _)| *idx == i))
+                    .then_some(i)
+                });
+                let Some(i) = next else { break };
+                if windows[i].hwnd == 0 {
+                    if let Some(wp_hwnd) = capture::find_live_wallpaper_hwnd()
+                        && let Ok(stream) = Capture::start_hwnd(wp_hwnd)
+                    {
+                        self.snapshots.push((i, stream, Instant::now()));
+                    } else if let Some(card) = self.cards.get_mut(&i) {
+                        let _ = card.paint_desktop(&self.engine, self.layout);
+                    }
+                } else if capture::available(&windows[i])
+                    && let Ok(stream) = Capture::start(&windows[i])
+                {
+                    self.snapshots.push((i, stream, Instant::now()));
+                } else if let Some(card) = self.cards.get_mut(&i) {
+                    card.fallback()?;
+                }
             }
         }
         self.commit()
@@ -1301,10 +1665,10 @@ mod tests {
         scene.focus(1, &window)?;
         scene.arrange(1, 0.5)?;
         scene.arrange(1, 0.0)?;
-        let stream = Capture::start(&window)?;
+        let mut stream = Capture::start(&window)?;
         let start = Instant::now();
         let card = scene.cards.get_mut(&1).unwrap();
-        while !card.preview(&scene.engine, &stream, scene.layout)? {
+        while !card.preview(&scene.engine, &mut stream, scene.layout)? {
             assert!(
                 start.elapsed() < Duration::from_secs(3),
                 "WGC frame timed out"

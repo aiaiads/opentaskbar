@@ -138,19 +138,45 @@ fn quote_pill(spec: &WidgetChipSpec) -> Option<IslandQuotePill<'_>> {
         WidgetChipSpec::Currency {
             pair,
             rate,
+            change,
             stale,
             status,
             ..
         } => Some(IslandQuotePill {
             ticker: pair,
             value: rate.as_deref().unwrap_or(status),
-            delta: None,
+            delta: change.as_deref(),
             icon: None,
             color: None,
             stale: *stale,
         }),
         _ => None,
     }
+}
+
+/// Finance price candidates from most to least precise (`51,2074` → `51,20`
+/// → `51,2` → `51`), used only when a compact chip must fit the pair label
+/// and the delta together. Whole-number values yield a single entry.
+fn finance_price_variants(text: &str) -> Vec<String> {
+    let mut out = vec![text.to_owned()];
+    let Some(pos) = text.rfind([',', '.']) else {
+        return out;
+    };
+    let fraction = text.len() - pos - 1;
+    for keep in [2usize, 1, 0] {
+        if keep >= fraction {
+            continue;
+        }
+        let candidate = if keep == 0 {
+            text[..pos].to_owned()
+        } else {
+            text[..pos + 1 + keep].to_owned()
+        };
+        if !out.contains(&candidate) {
+            out.push(candidate);
+        }
+    }
+    out
 }
 
 fn vertical_primary_font_size(id: &str) -> f32 {
@@ -740,6 +766,60 @@ impl DcompEngine {
             self.cached_text_format(size, bold, 1)
                 .map_or(0.0, |fmt| self.measure_chip_text(text, &fmt, 38.0))
         })
+    }
+
+    /// Width that lets the finance chip's profit/loss delta actually fit:
+    /// mirrors `draw_finance_chip` layout (logo, symbol, price, delta).
+    /// The static descriptor width drops the delta via its fit check
+    /// whenever the pair/price text runs long, hiding the change entirely.
+    pub(crate) fn dock_finance_width(&self, spec: &WidgetChipSpec, base_width: f32) -> f32 {
+        let measure = |text: &str, size: f32, bold: bool| {
+            self.cached_text_format(design::fonts::scaled_size(size), bold, 1)
+                .map_or(0.0, |fmt| self.measure_chip_text(text, &fmt, 38.0))
+        };
+        let (symbol, price, delta): (&str, Option<&str>, Option<&str>) = match spec {
+            WidgetChipSpec::Currency {
+                pair,
+                rate,
+                change,
+                stale,
+                status,
+                ..
+            } => (
+                pair,
+                rate.as_deref(),
+                if *stale {
+                    Some(status.as_str())
+                } else {
+                    change.as_deref()
+                },
+            ),
+            WidgetChipSpec::Crypto {
+                symbol,
+                price,
+                change,
+                ..
+            }
+            | WidgetChipSpec::StockMarket {
+                symbol,
+                price,
+                change,
+                ..
+            } => (symbol, price.as_deref(), change.as_deref()),
+            _ => return base_width,
+        };
+        let Some(price) = price else {
+            return base_width;
+        };
+        // Logo slot (16) + gaps (7 after logo, 6 before price, 6 before
+        // delta) + pads, mirroring `draw_finance_chip`.
+        let mut needed = 10.0 + 16.0 + 7.0 + 1.0 + 6.0 + 11.0;
+        needed += measure(symbol, 12.0, true);
+        needed += measure(price, 12.0, false) + 2.0;
+        if let Some(delta) = delta.filter(|d| !d.is_empty()) {
+            needed += 6.0 + measure(delta, 11.0, true) + 2.0;
+        }
+        base_width.max(needed)
     }
 
     pub(crate) fn compact_island_chip_width(&self, spec: &WidgetChipSpec) -> Option<f32> {
@@ -1741,26 +1821,49 @@ impl DcompEngine {
                 if let Some(price_str) = price {
                     let delta_str = delta.filter(|d| !d.is_empty());
                     let delta_w = delta_str.map_or(0.0, |d| measure_text_w(d, &fmt_11_b_r) + 2.0);
-                    let price_w = measure_text_w(price_str, &fmt_12_l) + 2.0;
+                    let delta_gap = if delta_str.is_some() { 6.0 } else { 0.0 };
+                    let price_w_small = measure_text_w(price_str, &fmt_10_l) + 2.0;
                     let gap = 6.0_f32;
-                    let avail = right - x;
-                    let pair_w = sym_w + 1.0 + gap + price_w;
-                    let show_symbol = pair_w <= avail;
-                    let show_delta = delta_str.is_some() && pair_w + gap + delta_w <= avail;
-                    if show_symbol {
-                        let sym_r = (x + sym_w + 1.0).min(right);
-                        draw_text(symbol, &fmt_12_b_l, rect(x, 0.0, sym_r, height_dips), &p_brush);
-                        x = (sym_r + gap).min(right);
-                    }
+                    // The profit/loss delta keeps priority: reserve its space first
+                    // so overflow compaction cannot hide the change percentage. The
+                    // pair label and the price size give way instead.
+                    let show_delta =
+                        delta_str.is_some() && right - x - delta_w - delta_gap >= 24.0;
                     let price_r = if show_delta {
-                        (right - delta_w - gap).max(x + 12.0)
+                        right - delta_w - delta_gap
                     } else {
                         right
                     };
+                    // Compaction first trims the price's extra decimals, so the
+                    // pair label survives next to the delta instead of vanishing.
+                    let mut price_out = std::borrow::Cow::Borrowed(price_str);
+                    let mut show_symbol = false;
+                    for candidate in finance_price_variants(price_str) {
+                        let width = if candidate == price_str {
+                            price_w_small
+                        } else {
+                            measure_text_w(&candidate, &fmt_12_l) + 2.0
+                        };
+                        if sym_w + 1.0 + gap + width <= price_r - x {
+                            show_symbol = true;
+                            price_out = std::borrow::Cow::Owned(candidate);
+                            break;
+                        }
+                    }
+                    let price_out = price_out.as_ref();
+                    if show_symbol {
+                        let sym_r = (x + sym_w + 1.0).min(price_r);
+                        draw_text(symbol, &fmt_12_b_l, rect(x, 0.0, sym_r, height_dips), &p_brush);
+                        x = (sym_r + gap).min(price_r);
+                    }
                     if price_r > x + 4.0 {
                         draw_text(
-                            price_str,
-                            if price_w <= price_r - x { &fmt_12_l } else { &fmt_10_l },
+                            price_out,
+                            if measure_text_w(price_out, &fmt_12_l) + 2.0 <= price_r - x {
+                                &fmt_12_l
+                            } else {
+                                &fmt_10_l
+                            },
                             rect(x, 0.0, price_r, height_dips),
                             &p_brush,
                         );
@@ -5393,6 +5496,23 @@ mod vertical_icon_tests {
     }
 
     #[test]
+    fn finance_price_variants_go_from_precise_to_whole() {
+        assert_eq!(
+            finance_price_variants("51,2074"),
+            ["51,2074", "51,20", "51,2", "51"]
+        );
+        assert_eq!(
+            finance_price_variants("1.469,1632"),
+            ["1.469,1632", "1.469,16", "1.469,1", "1.469"]
+        );
+        assert_eq!(
+            finance_price_variants("$47.570,50"),
+            ["$47.570,50", "$47.570,5", "$47.570"]
+        );
+        assert_eq!(finance_price_variants("425"), ["425"]);
+    }
+
+    #[test]
     fn vertical_market_cards_follow_figma_value_rows() {
         let currency = WidgetChipSpec::Currency {
             pair: "EUR/USD".into(),
@@ -5407,7 +5527,7 @@ mod vertical_icon_tests {
         assert_eq!(secondary, "");
 
         let pill = quote_pill(&currency).expect("currency pill");
-        assert!(pill.delta.is_none());
+        assert_eq!(pill.delta, Some("+0.2%"));
         let crypto = WidgetChipSpec::Crypto {
             icon: WidgetIcon::Glyph(0),
             symbol: "BTC".into(),

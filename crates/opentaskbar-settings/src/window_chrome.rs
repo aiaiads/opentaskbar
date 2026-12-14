@@ -5,6 +5,7 @@
 #![allow(clippy::let_underscore_untyped)]
 #![allow(clippy::manual_midpoint)]
 use std::future::Future;
+use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context as TaskContext, Poll, Waker};
@@ -40,7 +41,7 @@ use opentaskbar_platform::win32_helpers::{set_window_long_ptr, wide};
 
 /// Window property that marks the live Settings HWND (cross-process, via a global atom).
 pub const SETTINGS_WINDOW_PROP: &str = "OpenTaskbarSettingsWindow";
-/// Per-session named mutex owned by the running `--settings` process.
+/// Per-session named mutex held while the Settings window is running.
 pub const SETTINGS_MUTEX_NAME: &str = r"Local\OpenTaskbar.SettingsWindow";
 /// `SetWindowSubclass` id for the non-client subclass.
 pub const NC_SUBCLASS_ID: usize = 0x4F54_4E43; // "OTNC"
@@ -479,59 +480,69 @@ pub fn focus_existing_settings_window() -> bool {
     true
 }
 
-/// Per-session ownership of the Settings window, held for the `--settings` process lifetime.
+/// Release the single-instance handle before graphics driver shutdown, which
+/// can outlive the window indefinitely.
 pub struct SettingsInstanceLock {
-    _handle: isize,
+    _handle: Option<OwnedHandle>,
 }
 
 /// Acquires the Settings single-instance lock. `None` means another `--settings` process
 /// already owns it; that process' window has then been focused (it may still be starting,
 /// so the lookup is retried briefly).
 pub fn acquire_settings_instance() -> Option<SettingsInstanceLock> {
-    let name = wide(SETTINGS_MUTEX_NAME);
-    // SAFETY: named mutex with a NUL-terminated name; the handle stays open (and owned) for
-    // the rest of the process, released by the OS on exit.
-    let (handle, already_exists) = unsafe {
-        let handle = create_mutex_w(std::ptr::null(), 0, name.as_ptr());
-        (handle, GetLastError() == ERROR_ALREADY_EXISTS)
-    };
-    if handle == 0 {
-        // Cannot coordinate: fall back to the window lookup only.
-        return if focus_existing_settings_window() {
-            None
-        } else {
-            Some(SettingsInstanceLock { _handle: 0 })
+    acquire_instance(SETTINGS_MUTEX_NAME, focus_existing_settings_window)
+}
+
+fn acquire_instance(name: &str, mut focus: impl FnMut() -> bool) -> Option<SettingsInstanceLock> {
+    let name = wide(name);
+    for attempt in 0..=30 {
+        // SAFETY: name is NUL-terminated and GetLastError immediately follows creation.
+        let (handle, exists) = unsafe {
+            let handle = create_mutex_w(std::ptr::null(), 0, name.as_ptr());
+            (handle, GetLastError() == ERROR_ALREADY_EXISTS)
         };
-    }
-    if !already_exists {
-        return Some(SettingsInstanceLock { _handle: handle });
-    }
-    for _ in 0..30 {
-        if focus_existing_settings_window() {
+        if handle == 0 {
+            return (!focus()).then_some(SettingsInstanceLock { _handle: None });
+        }
+        // SAFETY: CreateMutexW returned a new, non-null handle owned by this call.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle as _) };
+        if !exists {
+            return Some(SettingsInstanceLock {
+                _handle: Some(handle),
+            });
+        }
+        // Never keep another instance's mutex alive while waiting for its
+        // window to appear or for a closing window to release ownership.
+        drop(handle);
+        if focus() || attempt == 30 {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    // Keep the handle open: closing it would let a racing third launch believe it owns
-    // Settings. It is released when this (exiting) process ends.
     None
 }
 
-/// Primary monitor work area in DIP, derived from GPUI's logical display bounds and the
-/// physical monitor/work rectangles (so taskbars and docks are excluded).
-pub fn primary_work_area(
+#[cfg(test)]
+#[test]
+fn settings_can_reopen_while_the_previous_process_is_still_alive() {
+    let name = format!(r"Local\OpenTaskbar.SettingsTest.{}", std::process::id());
+    let mut owner = acquire_instance(&name, || false);
+    assert!(owner.is_some());
+    assert!(acquire_instance(&name, || true).is_none());
+    let reopened = acquire_instance(&name, || {
+        drop(owner.take());
+        false
+    });
+    assert!(reopened.is_some());
+    assert!(acquire_instance(&name, || true).is_none());
+    drop(reopened);
+    assert!(acquire_instance(&name, || false).is_some());
+}
+
+fn work_area_from_monitor_info(
+    info: &MONITORINFO,
     display: gpui::Bounds<gpui::Pixels>,
 ) -> Option<gpui::Bounds<gpui::Pixels>> {
-    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
-    info.cbSize = size_of::<MONITORINFO>() as u32;
-    // SAFETY: querying the primary monitor into a correctly sized MONITORINFO.
-    let ok = unsafe {
-        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0
-    };
-    if !ok {
-        return None;
-    }
     let mon_w = (info.rcMonitor.right - info.rcMonitor.left) as f32;
     let mon_h = (info.rcMonitor.bottom - info.rcMonitor.top) as f32;
     let dip_w = f32::from(display.size.width);
@@ -549,4 +560,75 @@ pub fn primary_work_area(
         origin: gpui::point(gpui::px(left), gpui::px(top)),
         size: gpui::size(gpui::px(width), gpui::px(height)),
     })
+}
+
+/// Primary monitor work area in DIP, derived from GPUI's logical display bounds and the
+/// physical monitor/work rectangles (so taskbars and docks are excluded).
+pub fn primary_work_area(
+    display: gpui::Bounds<gpui::Pixels>,
+) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<MONITORINFO>() as u32;
+    // SAFETY: querying the primary monitor into a correctly sized MONITORINFO.
+    let ok = unsafe {
+        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0
+    };
+    if !ok {
+        return None;
+    }
+    work_area_from_monitor_info(&info, display)
+}
+
+/// Active (cursor) monitor work area in DIP for multi-monitor setups, falling back to
+/// `primary_work_area` if the cursor monitor cannot be matched to a GPUI display.
+pub fn active_work_area(
+    displays: &[gpui::Bounds<gpui::Pixels>],
+    primary_display: Option<gpui::Bounds<gpui::Pixels>>,
+) -> Option<gpui::Bounds<gpui::Pixels>> {
+    let mut cursor = POINT { x: 0, y: 0 };
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = size_of::<MONITORINFO>() as u32;
+    // SAFETY: read-only Win32 cursor and monitor queries into initialized buffers.
+    let ok = unsafe {
+        if windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut cursor) == 0 {
+            false
+        } else {
+            let monitor = MonitorFromPoint(
+                cursor,
+                windows_sys::Win32::Graphics::Gdi::MONITOR_DEFAULTTONEAREST,
+            );
+            !monitor.is_null() && GetMonitorInfoW(monitor, &mut info) != 0
+        }
+    };
+    if ok && !displays.is_empty() {
+        // Match the cursor's physical monitor to its GPUI logical display using
+        // aspect-ratio + relative position (or direct containment when at 100% DPI).
+        let mon_x = info.rcMonitor.left as f32;
+        let mon_y = info.rcMonitor.top as f32;
+        let mon_w = (info.rcMonitor.right - info.rcMonitor.left) as f32;
+        let mon_h = (info.rcMonitor.bottom - info.rcMonitor.top) as f32;
+        if mon_w > 0.0 && mon_h > 0.0 {
+            let target_aspect = mon_w / mon_h;
+            let matched = displays.iter().copied().min_by(|a, b| {
+                let score = |d: gpui::Bounds<gpui::Pixels>| {
+                    let dw = f32::from(d.size.width).max(1.0);
+                    let dh = f32::from(d.size.height).max(1.0);
+                    let sx = dw / mon_w;
+                    let sy = dh / mon_h;
+                    let dx = (f32::from(d.origin.x) - mon_x * sx).abs();
+                    let dy = (f32::from(d.origin.y) - mon_y * sy).abs();
+                    let aspect_diff = ((dw / dh) - target_aspect).abs() * 500.0;
+                    dx + dy + aspect_diff
+                };
+                score(*a).total_cmp(&score(*b))
+            });
+            if let Some(display) = matched
+                && let Some(work) = work_area_from_monitor_info(&info, display)
+            {
+                return Some(work);
+            }
+        }
+    }
+    primary_display.and_then(primary_work_area)
 }
