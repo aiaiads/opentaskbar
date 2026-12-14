@@ -224,6 +224,51 @@ fn collapsed_registration_reveals_overflow_and_expanded_registration_picks_its_i
 }
 
 #[test]
+fn temporary_overflow_retries_layout_miss_then_hides_once() {
+    let mut attempts = 0;
+    let mut hidden = false;
+    let result = forward_in_overflow(
+        true,
+        || true,
+        || {
+            attempts += 1;
+            if attempts == 1 {
+                ExplorerTrayForward::NotFound
+            } else {
+                ExplorerTrayForward::ClickPosted
+            }
+        },
+        || hidden = true,
+    );
+    assert_eq!(result, ExplorerTrayForward::ClickPosted);
+    assert_eq!(attempts, 2);
+    assert!(hidden);
+}
+
+#[test]
+fn overflow_cleanup_respects_ownership_and_cancellation() {
+    for (requested, still_visible, expected) in [
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let visible = std::cell::Cell::new(true);
+        let mut hidden = false;
+        let result = forward_in_overflow(
+            requested,
+            || visible.get(),
+            || {
+                visible.set(still_visible);
+                ExplorerTrayForward::Unavailable
+            },
+            || hidden = true,
+        );
+        assert_eq!(result, ExplorerTrayForward::Unavailable);
+        assert_eq!(hidden, expected);
+    }
+}
+
+#[test]
 fn native_mouse_coordinates_cover_the_virtual_desktop() {
     let desktop = rect(-1920, -100, 1920, 1080);
     for point in [

@@ -64,8 +64,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, EnumChildWindows, FindWindowExW, GetClassNameW, GetClientRect,
     GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WindowFromPoint,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE,
+    ShowWindowAsync, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP, WindowFromPoint,
 };
 
 use crate::com::ComApartment;
@@ -1055,7 +1055,8 @@ fn find_and_forward(
             return ExplorerTrayForward::Unavailable;
         }
         if visible_overflow(tray.pid).is_some() {
-            return ExplorerTrayForward::ClickPosted;
+            // Another opener won the race. Do not claim its popup for cleanup.
+            return ExplorerTrayForward::NotFound;
         }
         return invoke_button(element);
     }
@@ -1176,31 +1177,88 @@ fn forward_with_overflow_retry(
     let Some((_, pid)) = find_explorer_taskbar() else {
         return ExplorerTrayForward::Unavailable;
     };
-    if visible_overflow(pid).is_none() {
+    let mut requested = false;
+    let popup = if let Some(hwnd) = visible_overflow(pid) {
+        hwnd
+    } else {
         let check = Arc::clone(&current);
         // UIA can open the overflow even when the hidden Explorer taskbar
         // cannot take keyboard focus. Only the shortcut needs a stationary
         // cursor for primary activation.
-        let revealed = registered
+        requested = registered
             && forward_explorer_tray(target, TrayAction::RevealOverflow, move || {
                 check() && gesture_current()
             })
             .is_forwarded();
-        if !revealed && visible_overflow(pid).is_none() {
+        if !requested && visible_overflow(pid).is_none() {
             if !current() || !pointer_still_at(source) {
                 return ExplorerTrayForward::Unavailable;
             }
             opentaskbar_shell::taskbar::open_tray_overflow();
+            requested = true;
         }
         let start = Instant::now();
-        while visible_overflow(pid).is_none() {
-            if start.elapsed() >= Duration::from_millis(700) || !current() || !gesture_current() {
+        // Even a cancelled request must collect the popup it asked Explorer to open.
+        loop {
+            if let Some(hwnd) = visible_overflow(pid) {
+                break hwnd;
+            }
+            if start.elapsed() >= Duration::from_millis(700) {
                 return ExplorerTrayForward::Unavailable;
             }
             std::thread::sleep(Duration::from_millis(25));
         }
+    };
+    forward_in_overflow(
+        requested,
+        || visible_overflow(pid) == Some(popup),
+        || {
+            if !current() || !gesture_current() {
+                return ExplorerTrayForward::Unavailable;
+            }
+            let check = Arc::clone(&current);
+            forward_explorer_tray(target, action, move || check())
+        },
+        || {
+            // SAFETY: hide only the same Explorer-owned popup. A toggle could
+            // reopen an overflow that the target app already dismissed.
+            unsafe {
+                ShowWindowAsync(popup, SW_HIDE);
+            }
+        },
+    )
+}
+
+fn forward_in_overflow(
+    requested: bool,
+    same_popup: impl Fn() -> bool,
+    mut forward: impl FnMut() -> ExplorerTrayForward,
+    hide: impl FnOnce(),
+) -> ExplorerTrayForward {
+    // The window can be visible before Explorer has laid out its buttons.
+    // Retry only a lookup miss, never a dispatched click.
+    let start = Instant::now();
+    let result = loop {
+        if !same_popup() {
+            break ExplorerTrayForward::Unavailable;
+        }
+        let result = forward();
+        if result != ExplorerTrayForward::NotFound || start.elapsed() >= Duration::from_millis(300)
+        {
+            break result;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    if requested {
+        // Let Explorer consume queued mouse input before removing the hit target.
+        if result == ExplorerTrayForward::ClickPosted {
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        if same_popup() {
+            hide();
+        }
     }
-    forward_explorer_tray(target, action, move || current())
+    result
 }
 
 fn forward_explorer_tray(
