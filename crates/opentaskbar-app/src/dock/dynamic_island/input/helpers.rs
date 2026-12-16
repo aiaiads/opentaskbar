@@ -574,7 +574,9 @@ impl DynamicIslandWindow {
 
         let next_hidden = !should_show;
         let capture_active = should_show && win32::is_screen_capture_overlay_active(&self.monitor);
-        self.set_input_passthrough(capture_active || next_hidden);
+        self.set_input_passthrough(
+            self.settings.dynamic_island_click_through || capture_active || next_hidden,
+        );
         let animate = effective_animations_enabled(
             self.settings.animations_enabled,
             self.settings.focus_mode,
@@ -630,22 +632,34 @@ impl DynamicIslandWindow {
         }
     }
 
-    /// Toggles `WS_EX_TRANSPARENT` on this island's HWND without altering Z-order,
-    /// allowing pointer events to pass through to cross-process screen-capture
-    /// overlays (such as Snipping Tool / `Win+Shift+S`) while keeping the island
-    /// visible in the screenshot.
+    /// Toggles pointer hit testing independently of the island's visibility and Z-order.
     pub(crate) fn set_input_passthrough(&mut self, passthrough: bool) {
         if self.input_passthrough == passthrough {
             return;
         }
+        // Settings reload can arrive through the dock, outside this island's window procedure.
+        let _wnd_guard = super::super::geometry::IslandWndProcGuard::try_enter();
         self.input_passthrough = passthrough;
-        if passthrough && self.pointer_inside {
-            self.handle_mouse_leave();
+        let hwnd = self.hwnd as HWND;
+        if passthrough {
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
+
+            // The guard can suppress the synchronous WM_CAPTURECHANGED.
+            self.touch.cancel();
+            self.handle_capture_changed();
+            // SAFETY: only release capture held by this island on the owning UI thread.
+            unsafe {
+                if GetCapture() == hwnd {
+                    ReleaseCapture();
+                }
+            }
+            if self.pointer_inside {
+                self.handle_mouse_leave();
+            }
         }
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOSIZE, WS_EX_TRANSPARENT,
         };
-        let hwnd = self.hwnd as HWND;
         // SAFETY: `self.hwnd` is this island's live window on the owning UI thread.
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
