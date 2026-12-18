@@ -1,5 +1,16 @@
 #![allow(clippy::map_unwrap_or, clippy::redundant_closure_for_method_calls)]
+use crate::dock::sync::FrameGeometry;
 use crate::dock::*;
+use opentaskbar_core::wide;
+use std::borrow::Cow;
+use windows_sys::Win32::Graphics::Gdi::ValidateRect;
+use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    BM_CLICK, EVENT_OBJECT_FOCUS, GetDlgItem, GetParent, HTTRANSPARENT, OBJID_CLIENT, PostMessageW,
+    SW_HIDE, SW_SHOWNA, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, SetWindowTextW, ShowWindow,
+    WM_ERASEBKGND, WM_NCHITTEST, WM_PAINT, WS_CHILD,
+};
 
 pub fn exe_display_name(exe_path: &str, fallback_title: &str) -> String {
     Path::new(exe_path)
@@ -2428,6 +2439,630 @@ pub fn compute_window_rect_with(
         (monitor_left, rect.1, monitor_width, rect.3)
     } else {
         rect
+    }
+}
+
+/// Posted to the dock when assistive technology invokes an element; `wparam`
+/// is the element's stable token.
+pub(crate) const WM_APP_DOCK_ACCESSIBLE_INVOKE: u32 = WM_APP + 0x0C;
+
+/// Client-pixel rectangle `(left, top, width, height)`.
+type ClientRect = (i32, i32, i32, i32);
+
+/// What an accessible dock element activates. The pool key stored next to it
+/// is re-verified against live dock state when an invocation is handled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DockAccessibleKind {
+    Slot,
+    Shell(ShellButton),
+    Stack,
+    Widget,
+    TrayPin,
+    TrayButton,
+    RecycleBin,
+}
+
+#[derive(Debug)]
+struct AccessibleItem {
+    token: usize,
+    key: String,
+    kind: DockAccessibleKind,
+    name: String,
+    rect: ClientRect,
+    hwnd: usize,
+    wanted: bool,
+    visible: bool,
+}
+
+impl AccessibleItem {
+    fn create(
+        owner: HWND,
+        token: usize,
+        key: &str,
+        kind: DockAccessibleKind,
+        name: &str,
+        rect: ClientRect,
+    ) -> Option<Self> {
+        let class = wide("BUTTON");
+        let text = wide(name);
+        // Child creation notifies the dock synchronously; the guard keeps the
+        // dock's window procedure from re-entering while its state is borrowed.
+        let guard = DockWndProcGuard::try_enter(owner as usize);
+        // SAFETY: standard child-window creation under this thread's dock
+        // window; both strings are NUL-terminated and outlive the call.
+        let child = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                text.as_ptr(),
+                WS_CHILD,
+                rect.0,
+                rect.1,
+                rect.2,
+                rect.3,
+                owner,
+                token as _,
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            )
+        };
+        drop(guard);
+        if child.is_null() {
+            return None;
+        }
+        // SAFETY: `child` is a live child of this thread's dock window.
+        if unsafe { SetWindowSubclass(child, Some(element_proc), 1, token) } == 0 {
+            destroy_child(owner, child);
+            return None;
+        }
+        Some(Self {
+            token,
+            key: key.to_owned(),
+            kind,
+            name: name.to_owned(),
+            rect,
+            hwnd: child as usize,
+            wanted: true,
+            visible: false,
+        })
+    }
+
+    fn update(&mut self, kind: DockAccessibleKind, name: &str, rect: ClientRect) {
+        self.kind = kind;
+        if self.name != name {
+            self.name.clear();
+            self.name.push_str(name);
+            let text = wide(name);
+            // SAFETY: `self.hwnd` is a live child of this thread's dock window
+            // and `text` is NUL-terminated for the duration of the call.
+            unsafe {
+                SetWindowTextW(self.hwnd as HWND, text.as_ptr());
+            }
+        }
+        if self.rect != rect {
+            self.rect = rect;
+            // SAFETY: `self.hwnd` is a live child of this thread's dock window.
+            unsafe {
+                SetWindowPos(
+                    self.hwnd as HWND,
+                    std::ptr::null_mut(),
+                    rect.0,
+                    rect.1,
+                    rect.2,
+                    rect.3,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+
+    fn apply_visible(&mut self, shown: bool) {
+        let visible = shown && self.wanted;
+        if visible == self.visible {
+            return;
+        }
+        self.visible = visible;
+        // SAFETY: `self.hwnd` is a live child of this thread's dock window;
+        // `SW_SHOWNA` never activates the no-activate dock.
+        unsafe {
+            ShowWindow(self.hwnd as HWND, if visible { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+}
+
+fn destroy_child(owner: HWND, child: HWND) {
+    // Child destruction notifies the dock synchronously; see `AccessibleItem::create`.
+    let guard = DockWndProcGuard::try_enter(owner as usize);
+    // SAFETY: `child` belongs to this thread and is no longer referenced.
+    unsafe {
+        DestroyWindow(child);
+    }
+    drop(guard);
+}
+
+/// Bounded pool of child BUTTON windows mirroring the dock's visible content
+/// surfaces: app slots, folder stacks, widget chips, shell buttons, the
+/// background-apps group (pinned icons and overflow button) and the Recycle
+/// Bin. Elements are reused by stable identity key, never by position, and
+/// only touched when a value changed. Items that leave the visible set are
+/// destroyed, so the pool never exceeds the number of elements the dock can
+/// show at once.
+/// Stable cache key of a localized dock control name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LocaleNameKey {
+    Widget(&'static str),
+    TrayButton,
+    RecycleBin,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct DockAccessibleElements {
+    items: Vec<AccessibleItem>,
+    /// Localized names of the fixed controls and built-in widget chips, each
+    /// with the language it was resolved for. Keys come from the dock's visual
+    /// set, so the map stays bounded; a language switch replaces entries, and
+    /// an unchanged element costs one hash lookup per painted frame but no
+    /// registry call and no allocation.
+    locale_names: HashMap<LocaleNameKey, (&'static str, String)>,
+    /// Widget ids the locale cache was last synced with. A rebuilt widget
+    /// strip drops cached widget names so removed chips cannot keep entries.
+    widget_ids: Vec<&'static str>,
+    last_token: usize,
+}
+
+impl DockAccessibleElements {
+    fn begin(&mut self) {
+        for item in &mut self.items {
+            item.wanted = false;
+        }
+    }
+
+    fn want(
+        &mut self,
+        owner: HWND,
+        key: &str,
+        kind: DockAccessibleKind,
+        name: &str,
+        rect: ClientRect,
+    ) {
+        Self::want_in(
+            &mut self.items,
+            &mut self.last_token,
+            owner,
+            key,
+            kind,
+            name,
+            rect,
+        );
+    }
+
+    fn want_in(
+        items: &mut Vec<AccessibleItem>,
+        last_token: &mut usize,
+        owner: HWND,
+        key: &str,
+        kind: DockAccessibleKind,
+        name: &str,
+        rect: ClientRect,
+    ) {
+        if let Some(item) = items
+            .iter_mut()
+            .find(|item| item.kind == kind && item.key == key)
+        {
+            item.wanted = true;
+            item.update(kind, name, rect);
+            return;
+        }
+        *last_token += 1;
+        if let Some(item) = AccessibleItem::create(owner, *last_token, key, kind, name, rect) {
+            items.push(item);
+        }
+    }
+
+    /// Localized element name resolved through the per-language cache. Custom
+    /// widget names are not cached: a manifest can rename one in place and
+    /// there is no registry revision to key the cache on, so only names that
+    /// are fixed per language are reused.
+    fn want_localized(
+        &mut self,
+        owner: HWND,
+        key: &str,
+        kind: DockAccessibleKind,
+        name_key: LocaleNameKey,
+        language: &'static str,
+        rect: ClientRect,
+    ) {
+        if let LocaleNameKey::Widget(id) = name_key
+            && crate::widgets::custom_widgets::is_custom(id)
+        {
+            let name = crate::widgets::widget_name(id);
+            Self::want_in(
+                &mut self.items,
+                &mut self.last_token,
+                owner,
+                key,
+                kind,
+                &name,
+                rect,
+            );
+            return;
+        }
+        let entry = self
+            .locale_names
+            .entry(name_key)
+            .or_insert_with(|| (language, String::new()));
+        if entry.0 != language || entry.1.is_empty() {
+            entry.0 = language;
+            entry.1 = match name_key {
+                LocaleNameKey::Widget(id) => crate::widgets::widget_name(id),
+                LocaleNameKey::TrayButton => loc::t("TrayApps"),
+                LocaleNameKey::RecycleBin => loc::t("RecycleBin"),
+            };
+        }
+        Self::want_in(
+            &mut self.items,
+            &mut self.last_token,
+            owner,
+            key,
+            kind,
+            &entry.1,
+            rect,
+        );
+    }
+
+    /// Drops cached widget names when the widget strip was rebuilt.
+    fn sync_widget_ids(&mut self, current: impl Iterator<Item = &'static str> + Clone) {
+        if self.widget_ids.iter().copied().eq(current.clone()) {
+            return;
+        }
+        self.widget_ids.clear();
+        self.widget_ids.extend(current);
+        self.locale_names
+            .retain(|key, _| !matches!(key, LocaleNameKey::Widget(_)));
+    }
+
+    fn finish(&mut self, owner: HWND, shown: bool) {
+        self.items.retain_mut(|item| {
+            if !item.wanted {
+                destroy_child(owner, item.hwnd as HWND);
+                return false;
+            }
+            item.apply_visible(shown);
+            true
+        });
+    }
+
+    /// Whether `hwnd` is one of the pooled child windows.
+    pub(crate) fn owns_window(&self, hwnd: usize) -> bool {
+        self.items.iter().any(|item| item.hwnd == hwnd)
+    }
+
+    /// Kind and stable key of a pending invocation, only while its element is
+    /// on screen. Tokens are never reused, so a queued click cannot cross to a
+    /// recycled element.
+    pub(crate) fn target(&self, token: usize) -> Option<(DockAccessibleKind, String)> {
+        self.items
+            .iter()
+            .find(|item| item.token == token && item.visible)
+            .map(|item| (item.kind, item.key.clone()))
+    }
+
+    /// Element a keyboard focus token names. Tray tokens distinguish the
+    /// overflow button and each pinned icon from the content strip's single
+    /// background-apps group token, while the pool stores one element per
+    /// painted surface.
+    fn item_for_focus_token(&self, key: &str) -> Option<&AccessibleItem> {
+        if let Some(item) = self
+            .items
+            .iter()
+            .find(|item| item.key == key && item.visible)
+        {
+            return Some(item);
+        }
+        if key == layout::TRAY_GROUP_TOKEN {
+            return self
+                .items
+                .iter()
+                .find(|item| item.kind == DockAccessibleKind::TrayButton && item.visible);
+        }
+        let pin = key.strip_prefix("tray-pin:")?;
+        self.items.iter().find(|item| {
+            item.kind == DockAccessibleKind::TrayPin && item.key == pin && item.visible
+        })
+    }
+
+    /// Raises `EVENT_OBJECT_FOCUS` for the element keyed by `key` when it is on
+    /// screen. The dock keeps the real keyboard focus.
+    pub(crate) fn announce_focus(&self, owner: HWND, key: &str) {
+        if owner.is_null() {
+            return;
+        }
+        let Some(item) = self.item_for_focus_token(key) else {
+            return;
+        };
+        // SAFETY: looks up a child of this thread's dock window by control id
+        // and raises a notification for it; neither call retains pointers.
+        unsafe {
+            let child = GetDlgItem(owner, item.token as i32);
+            if !child.is_null() {
+                NotifyWinEvent(EVENT_OBJECT_FOCUS, child, OBJID_CLIENT, 0);
+            }
+        }
+    }
+
+    /// Destroys every child window (dock teardown).
+    pub(crate) fn clear(&mut self, owner: HWND) {
+        for item in self.items.drain(..) {
+            destroy_child(owner, item.hwnd as HWND);
+        }
+    }
+}
+
+fn shell_accessible_key(kind: ShellButton) -> &'static str {
+    match kind {
+        ShellButton::Start => "shell:start",
+        ShellButton::Search => "shell:search",
+        ShellButton::TaskView => "shell:task-view",
+    }
+}
+
+/// Dock-local DIPs to client pixels, rounded exactly like the painted geometry.
+fn client_px_rect(rect: DipRect, dpi: f32) -> ClientRect {
+    let left = (rect.0 * dpi).round() as i32;
+    let top = (rect.1 * dpi).round() as i32;
+    let right = (rect.2 * dpi).round() as i32;
+    let bottom = (rect.3 * dpi).round() as i32;
+    (left, top, (right - left).max(1), (bottom - top).max(1))
+}
+
+impl DockState {
+    /// The dock's visible geometry is settled: no auto-hide slide, drag,
+    /// reflow or edit-mode transform moves the painted cells away from the
+    /// accessible bounds. Shared by the pool sync and invocation handling.
+    pub(crate) fn accessible_shown(&self) -> bool {
+        !self.target_hidden
+            && self.hide_motion.value <= 0.001
+            && !self.hide_native
+            && !self.any_drag_active()
+            && self.landing.is_none()
+            && self.scroll_pan.is_none()
+            && !self.reflow_in_motion()
+            && !self.edit.active()
+    }
+
+    /// Mirrors the visible app slots, folder stacks, widget chips, the
+    /// background-apps group and the Recycle Bin into child BUTTON windows.
+    /// Called once per painted frame after the final placed cells, so
+    /// accessible bounds come from the same cells that painting uses and hit
+    /// testing resolves its own spans from.
+    pub(crate) fn sync_accessible(&self, frame: &FrameGeometry, cells: &[layout::PlacedCell]) {
+        let hwnd = self.hwnd as HWND;
+        if hwnd.is_null() {
+            return;
+        }
+        let shown = self.accessible_shown();
+        let axis = layout::axis_for_edge(effective_edge(&self.settings));
+        let sm = frame.scroll;
+        let pill = frame.rect();
+        let (cross_start, cross_end) = axis.cross_span(pill);
+        let base = self.size_profile().cell;
+        let dpi = self.dpi;
+        let language = loc::language();
+        // Shell centers run layout methods on the whole dock, so resolve them
+        // before the pool borrow.
+        let mut shells = [None; ShellButton::ALL.len()];
+        for kind in ShellButton::ALL {
+            if is_shell_button_visible(&self.settings, kind) {
+                shells[kind.index()] = Some(self.shell_center_in_cells(kind, &sm, cells));
+            }
+        }
+        // The background-apps group is one laid-out cell holding the pinned
+        // icons and the overflow button; each is a separate accessible target.
+        let tray = self
+            .settings
+            .show_tray_button
+            .then(|| self.tray_button_rect_in(cells, pill))
+            .flatten();
+        let mut pool = self.accessible.borrow_mut();
+        pool.sync_widget_ids(self.widget_visuals.iter().map(|widget| widget.id));
+        pool.begin();
+        for cell in cells {
+            let (start, end) = axis.main_span(cell.rect);
+            match cell.item {
+                layout::ContentItem::App(index) => {
+                    let Some(slot) = self.slots.get(index) else {
+                        continue;
+                    };
+                    if slot.is_exiting() {
+                        continue;
+                    }
+                    let start = (start + slot.slide_x).max(sm.vp_left);
+                    let end = (end + slot.slide_x).min(sm.vp_right);
+                    if end - start <= 0.5 {
+                        continue;
+                    }
+                    let name = if slot.label.trim().is_empty() {
+                        Cow::Owned(exe_display_name(&slot.launch_path, &slot.key))
+                    } else {
+                        Cow::Borrowed(slot.label.as_str())
+                    };
+                    // Same artwork band the pointer must hit.
+                    let (band_start, band_end) = self.app_icon_hit_band(slot, pill);
+                    let rect = axis.rect(start, band_start, end, band_end);
+                    pool.want(
+                        hwnd,
+                        &slot.key,
+                        DockAccessibleKind::Slot,
+                        &name,
+                        client_px_rect(rect, dpi),
+                    );
+                }
+                layout::ContentItem::Stack(index) => {
+                    let Some(stack) = self.stack_visuals.get(index) else {
+                        continue;
+                    };
+                    let start = (start + stack.slide_x).max(sm.vp_left);
+                    let end = (end + stack.slide_x).min(sm.vp_right);
+                    if end - start <= 0.5 {
+                        continue;
+                    }
+                    let name = if stack.label.trim().is_empty() {
+                        Path::new(&stack.path)
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or(&stack.path)
+                    } else {
+                        stack.label.as_str()
+                    };
+                    let (stack_cross_start, stack_cross_end) = axis.cross_span(cell.rect);
+                    let rect = axis.rect(start, stack_cross_start, end, stack_cross_end);
+                    pool.want(
+                        hwnd,
+                        &stack.order_token,
+                        DockAccessibleKind::Stack,
+                        name,
+                        client_px_rect(rect, dpi),
+                    );
+                }
+                layout::ContentItem::Widget(index) => {
+                    let Some(widget) = self.widget_visuals.get(index) else {
+                        continue;
+                    };
+                    let start = (start + widget.slide_x).max(sm.vp_left);
+                    let end = (end + widget.slide_x).min(sm.vp_right);
+                    if end - start <= 0.5 {
+                        continue;
+                    }
+                    let (widget_cross_start, widget_cross_end) = axis.cross_span(cell.rect);
+                    let rect = axis.rect(start, widget_cross_start, end, widget_cross_end);
+                    pool.want_localized(
+                        hwnd,
+                        &widget.order_token,
+                        DockAccessibleKind::Widget,
+                        LocaleNameKey::Widget(widget.id),
+                        language,
+                        client_px_rect(rect, dpi),
+                    );
+                }
+                layout::ContentItem::Start | layout::ContentItem::Tray => {}
+            }
+        }
+        for kind in ShellButton::ALL {
+            let Some(center) = shells[kind.index()] else {
+                continue;
+            };
+            let start = (center - base * 0.5).max(sm.vp_left);
+            let end = (center + base * 0.5).min(sm.vp_right);
+            if end - start <= 0.5 {
+                continue;
+            }
+            // Full pill cross span, exactly like `hit_shell_button`.
+            let rect = axis.rect(start, cross_start, end, cross_end);
+            pool.want(
+                hwnd,
+                shell_accessible_key(kind),
+                DockAccessibleKind::Shell(kind),
+                &kind.label(),
+                client_px_rect(rect, dpi),
+            );
+        }
+        if let Some(tray) = tray {
+            let (start, end) = axis.main_span(tray);
+            let start = start.max(sm.vp_left);
+            let end = end.min(sm.vp_right);
+            if end - start > 0.5 {
+                let (button_cross_start, button_cross_end) = axis.cross_span(tray);
+                pool.want_localized(
+                    hwnd,
+                    "tray-overflow",
+                    DockAccessibleKind::TrayButton,
+                    LocaleNameKey::TrayButton,
+                    language,
+                    client_px_rect(
+                        axis.rect(start, button_cross_start, end, button_cross_end),
+                        dpi,
+                    ),
+                );
+            }
+            let pin_cell = tray_pin_cell(base);
+            let gap = self.widget_gap();
+            let count = self.tray_pin_visuals.len();
+            for index in 0..count {
+                let Some(pin_key) = self.active_tray_pins.get(index) else {
+                    break;
+                };
+                let pin_rect = tray_pin_rect_for_axis(axis, tray, pin_cell, gap, count, index);
+                let (start, end) = axis.main_span(pin_rect);
+                let start = start.max(sm.vp_left);
+                let end = end.min(sm.vp_right);
+                if end - start <= 0.5 {
+                    continue;
+                }
+                let (pin_cross_start, pin_cross_end) = axis.cross_span(pin_rect);
+                let label = self
+                    .tray_pin_visuals
+                    .get(index)
+                    .map(|pin| pin.label.as_str())
+                    .filter(|label| !label.trim().is_empty())
+                    .map_or_else(|| Cow::Owned(tray::friendly_name(pin_key)), Cow::Borrowed);
+                pool.want(
+                    hwnd,
+                    pin_key,
+                    DockAccessibleKind::TrayPin,
+                    &label,
+                    client_px_rect(axis.rect(start, pin_cross_start, end, pin_cross_end), dpi),
+                );
+            }
+        }
+        if self.settings.show_recycle_bin {
+            let inset = layout::cell_inset_dips(cross_end - cross_start);
+            let right = sm.right_anchor_x;
+            let rect = axis.rect(right - base, cross_start + inset, right, cross_end - inset);
+            let (start, end) = axis.main_span(rect);
+            let start = start.max(sm.vp_left);
+            let end = end.min(sm.vp_right);
+            if end - start > 0.5 {
+                let (bin_cross_start, bin_cross_end) = axis.cross_span(rect);
+                pool.want_localized(
+                    hwnd,
+                    "bin",
+                    DockAccessibleKind::RecycleBin,
+                    LocaleNameKey::RecycleBin,
+                    language,
+                    client_px_rect(axis.rect(start, bin_cross_start, end, bin_cross_end), dpi),
+                );
+            }
+        }
+        pool.finish(hwnd, shown);
+    }
+}
+
+/// Child BUTTON procedure: paints nothing, is transparent to the pointer and
+/// forwards its default action to the dock as a token-based invocation.
+unsafe extern "system" fn element_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _subclass_id: usize,
+    token: usize,
+) -> LRESULT {
+    // SAFETY: called by the system for a live child window of the dock.
+    unsafe {
+        match msg {
+            WM_PAINT => {
+                ValidateRect(hwnd, std::ptr::null());
+                0
+            }
+            WM_ERASEBKGND => 1,
+            WM_NCHITTEST => HTTRANSPARENT as LRESULT,
+            BM_CLICK => {
+                PostMessageW(GetParent(hwnd), WM_APP_DOCK_ACCESSIBLE_INVOKE, token, 0);
+                0
+            }
+            _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+        }
     }
 }
 

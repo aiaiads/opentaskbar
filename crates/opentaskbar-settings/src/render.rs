@@ -493,6 +493,12 @@ impl EntityInputHandler for SettingsView {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<usize> {
+        // No consumer exists in the pinned GPUI on Windows: the Windows
+        // platform positions the IME candidate window through
+        // `bounds_for_range` and never calls
+        // `Window::character_index_for_point` (only the macOS text input
+        // client does). Returning `None` is the documented "no mapping"
+        // answer, so click-to-caret is not invented here.
         None
     }
 }
@@ -635,7 +641,14 @@ impl Render for SettingsView {
             self.settings.settings_opacity,
         )
         .with_focus_visible(current_focus_modality(window, cx) == InputModality::Keyboard);
-        crate::plainui_theme::sync_global_theme(&t, is_dark);
+        let theme_animating = crate::plainui_theme::sync_global_theme_animated(
+            &t,
+            is_dark,
+            !self.settings_motion_reduced(),
+        );
+        if theme_animating {
+            window.request_animation_frame();
+        }
         // Outer chrome: 8 DIP rounded surface on Windows 11 (matching DWMWCP_ROUND and the
         // SpatialGlassHost clip), square on Windows 10. Exactly one crisp border: the glass
         // host's optical rim when it is active, otherwise a GPUI border on the root.
@@ -1652,6 +1665,9 @@ impl Render for SettingsView {
                     ],
                     move |index, win, app| select(&index, win, app),
                 );
+                // The search catalog routes "Theme" here; keep a real anchor on
+                // the surviving mode control.
+                let mode_items = self.highlight_target("Theme", &t, div().child(mode_items));
                 main.child(
                     div()
                         .w_full()
@@ -1771,8 +1787,7 @@ impl Render for SettingsView {
             .relative()
             .when_some(
                 {
-                    let has_theme_undo = theme_gallery && self.theme_prev_snapshot.is_some();
-                    let want_bar = settings_dirty || self.saved_confirmation || has_theme_undo;
+                    let want_bar = settings_dirty || self.saved_confirmation;
                     if want_bar != self.save_bar_visible {
                         self.save_bar_visible = want_bar;
                         self.save_bar_anim_gen = self.save_bar_anim_gen.wrapping_add(1);
@@ -1786,14 +1801,9 @@ impl Render for SettingsView {
                     } else {
                         want_bar || self.save_bar_ever_shown
                     };
-                    render_bar.then_some((
-                        want_bar,
-                        has_theme_undo,
-                        reduced,
-                        self.save_bar_anim_gen,
-                    ))
+                    render_bar.then_some((want_bar, reduced, self.save_bar_anim_gen))
                 },
-                |panel, (want_bar, has_theme_undo, reduced, anim_gen)| {
+                |panel, (want_bar, reduced, anim_gen)| {
                     let pill = div()
                         .flex()
                         .items_center()
@@ -1810,20 +1820,6 @@ impl Render for SettingsView {
                         // clicks), but only while visible so the faded-out pill never blocks
                         // controls underneath.
                         .when(want_bar, |bar| bar.occlude())
-                        .when(has_theme_undo, |bar| {
-                            bar.child(button(
-                                "btn-theme-undo",
-                                &t,
-                                loc::t("Restore"),
-                                ButtonVariant::Secondary,
-                                cx.listener(|this, _, win, cx| {
-                                    if let Some(prev) = this.theme_prev_snapshot.take() {
-                                        this.settings = prev;
-                                        this.apply_theme_change(Some(win), cx);
-                                    }
-                                }),
-                            ))
-                        })
                         .when(settings_dirty, |bar| {
                             bar.child(
                                 div()
@@ -2067,7 +2063,7 @@ impl Render for SettingsView {
         });
 
         let theme_studio_overlay = self.render_theme_studio_overlay(&t, is_dark, window, cx);
-        let brush_overlay = self.render_brush_picker_overlay(&t, cx);
+        let brush_overlay = self.render_brush_picker_overlay(&t, window, cx);
         let email_consent_overlay = self.render_email_consent_overlay(&t, window, cx);
         if (panel_overlay.is_some() || theme_studio_overlay.is_some() || brush_overlay.is_some())
             && self.overlay_return_focus.is_none()
@@ -2174,11 +2170,9 @@ impl Render for SettingsView {
                     return;
                 }
                 if this.theme_studio_open {
-                    this.theme_studio_open = false;
-                    if let Some(prev) = this.overlay_return_focus.take() {
-                        prev.focus(window, cx);
-                    }
-                    cx.notify();
+                    // Defense in depth: the studio's own handler normally
+                    // consumes Escape, but every close must end the session.
+                    this.close_theme_studio(window, cx);
                     cx.stop_propagation();
                     return;
                 }

@@ -1012,6 +1012,7 @@ pub struct SettingsView {
     pub(crate) theme_studio_open: bool,
     pub(crate) theme_studio_focus: FocusHandle,
     pub(crate) theme_studio_scroll: ScrollHandle,
+    /// Draft baseline for the open Theme Studio session; closing the studio restores it.
     pub(crate) theme_prev_snapshot: Option<DockSettings>,
     /// Tracks floating Save/Cancel pill visibility transitions for enter/exit animation.
     pub(crate) save_bar_visible: bool,
@@ -1054,8 +1055,6 @@ pub struct SettingsView {
     pub custom_theme_name: String,
     pub custom_theme_name_selection: Range<usize>,
     pub custom_theme_name_focus: FocusHandle,
-    /// Collapsible advanced token inspector in Theme Studio.
-    pub advanced_tokens_open: bool,
     /// Per-provider API key/token and widget input buffers & focus handles (secrets are masked
     /// in UI and never persisted to settings.json — written only to Windows DPAPI and cleared).
     pub widget_input_buffers: HashMap<&'static str, String>,
@@ -1227,7 +1226,6 @@ pub struct SettingsView {
     /// picker so background country-list refreshes never flip the displayed country
     /// mid-session (never persisted to `settings.prayer_country` without user action).
     pub prayer_default_country: Option<String>,
-    pub theme_category: usize,
     pub token_name: String,
     pub token_apply_status: String,
     // Shared Figma-style color & gradient brush picker modal state.
@@ -1251,6 +1249,8 @@ pub struct SettingsView {
     pub brush_stops: Vec<opentaskbar_design::tokens::Rgba>,
     pub brush_selected_stop: usize,
     pub brush_hex: String,
+    /// UTF-16 caret/selection of the HEX field, edited by the shared text primitives.
+    pub brush_hex_selection: Range<usize>,
     /// Clear Crystal optical glass host (`topmost = false`) underneath GPUI's DComp swapchain.
     pub spatial_glass: Option<SpatialGlassHost>,
     pub last_glass_hwnd_state: Option<(bool, bool, bool)>,
@@ -1275,12 +1275,11 @@ pub struct DisabledHintState<'a> {
     pub(crate) active_hint: Option<&'a str>,
 }
 
-/// One channel of the brush colour driven by a picker bar.
+/// One channel of the brush colour driven by a picker bar. Saturation and
+/// value are edited on the 2D SV field, not on a separate bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BrushComponent {
     Hue,
-    Saturation,
-    Value,
     Alpha,
 }
 

@@ -242,34 +242,6 @@ pub fn build_setting_row_with_icon(
     }
 }
 
-/// Makes a disabled control inert: capture-phase handlers swallow mouse and
-/// activation key events before they reach the control, so dimming alone never
-/// leaves dropdowns, inputs, toggles or sliders actionable.
-///
-/// Tab, Shift-Tab and Escape always pass through: a disabled row must never trap
-/// keyboard focus or block dismissing the enclosing overlay. The wrapped
-/// control's own UI Automation node is not rebuilt as disabled here (that needs
-/// the `enabled` flag at construction time); the pointer/key shield keeps it from
-/// being activated while focused.
-fn inert(element: impl IntoElement) -> Div {
-    let navigation_key = |key: &str| matches!(key, "tab" | "escape");
-    div()
-        .w_full()
-        .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
-        .capture_any_mouse_up(|_, _, cx| cx.stop_propagation())
-        .capture_key_down(move |event, _, cx| {
-            if !navigation_key(event.keystroke.key.as_str()) {
-                cx.stop_propagation();
-            }
-        })
-        .capture_key_up(move |event, _, cx| {
-            if !navigation_key(event.keystroke.key.as_str()) {
-                cx.stop_propagation();
-            }
-        })
-        .child(element)
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DisabledReasons(Vec<SharedString>);
 
@@ -306,24 +278,40 @@ impl From<String> for DisabledReasons {
 /// Dynamic Island above to change this"), never from a guessed cause. The tooltip
 /// shows on hover; keyboard focus renders the reasons inline, and Escape
 /// returns focus to the settings view.
-pub fn disabled_hint(
+///
+/// `build` runs once, with `enabled == !disabled`, and must construct every
+/// interactive child in the matching state (PlainUI `.disabled(!enabled)` and no
+/// focus handle/tab stop while disabled). Real disabled controls already carry
+/// their own pointer, keyboard and UI Automation gating, so no event shield is
+/// placed around the row and Tab, Shift-Tab and Escape stay with the window.
+/// The control's disabled palette is the only dim layer: the row adds no
+/// second opacity on top of it.
+pub fn disabled_hint_with_state(
     id: SharedString,
     theme: &UiTheme,
     disabled: bool,
     reasons: impl Into<DisabledReasons>,
-    element: impl IntoElement,
+    build: impl FnOnce(bool, &mut Context<crate::SettingsView>) -> AnyElement,
+    hint_state: crate::DisabledHintState<'_>,
+    cx: &mut Context<crate::SettingsView>,
+) -> Div {
+    let control = build(!disabled, cx);
+    disabled_hint_shell(id, theme, disabled, reasons.into(), control, hint_state, cx)
+}
+
+fn disabled_hint_shell(
+    id: SharedString,
+    theme: &UiTheme,
+    disabled: bool,
+    reasons: DisabledReasons,
+    element: AnyElement,
     hint_state: crate::DisabledHintState<'_>,
     cx: &mut Context<crate::SettingsView>,
 ) -> Div {
     if !disabled {
         return div().w_full().child(element);
     }
-    let reasons = reasons.into();
-    let dimmed = div()
-        .flex_1()
-        .min_w_0()
-        .opacity(DISABLED_OPACITY)
-        .child(inert(element));
+    let dimmed = div().flex_1().min_w_0().child(element);
     if reasons.0.is_empty() {
         return div().w_full().min_w_0().child(dimmed);
     }
@@ -561,6 +549,7 @@ pub fn status_banner(
 pub fn color_field<F, G>(
     id: impl Into<SharedString>,
     theme: &UiTheme,
+    enabled: bool,
     current: Option<u32>,
     label: impl Into<SharedString>,
     value: Option<SharedString>,
@@ -591,6 +580,9 @@ where
         .child(
             div()
                 .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
                 .text_size(px(fonts::scaled_size(11.5)))
                 .text_color(rgba(theme.text_primary))
                 .child(label.clone()),
@@ -618,6 +610,7 @@ where
     let trigger = Button::with_id(id.clone(), label.clone())
         .variant(plainui::components::ButtonVariant::Secondary)
         .full_width(fill)
+        .disabled(!enabled)
         .customize(|el| el.flex_col().items_stretch().min_w_0())
         .style(
             Style::new()
@@ -658,6 +651,7 @@ where
                 size,
             )
             .label(format!("{}: {label}", loc::t("ColorRemove")))
+            .disabled(!enabled)
             .style(
                 Style::new()
                     .rounded(metrics.radius)
